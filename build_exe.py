@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """
-Build a standalone `scs_packer` executable with PyInstaller.
+Build the unified standalone `scs_tool` executable with PyInstaller.
 
     python build_exe.py
 
 Automatically installs the build dependency (PyInstaller) if missing, then
-produces a single self-contained executable in `dist/` that needs no Python and
-no dependency installation to run. The optional native GDeflate accelerator
-(`scs_gdeflate.dll`, if present) is bundled in.
+produces a single self-contained executable in `dist/` (unpack AND pack) that
+needs no Python and no dependency installation to run. The optional native
+GDeflate accelerator (`scs_gdeflate.dll`, if present) is bundled in.
+
+    scs_tool extract archive.scs [out_dir]
+    scs_tool create  archive.scs src_dir [--nocompress]
+    scs_tool list|info|cat ...
 """
 import os
 import subprocess
@@ -31,22 +35,22 @@ def main():
                 if os.path.exists(os.path.join(here, n))), None)
 
     args = [sys.executable, "-m", "PyInstaller", "--onefile", "--console",
-            "--name", "scs_packer", "--noconfirm",
+            "--name", "scs_tool", "--noconfirm",
             "--distpath", os.path.join(here, "dist"),
             "--workpath", os.path.join(here, "build"),
             "--specpath", os.path.join(here, "build")]
-    for m in ("scs", "scs_extractor", "archive", "hashfs1", "hashfs2",
-              "gdeflate", "tobj", "sii3nk", "cityhash", "writer"):
+    for m in ("archive", "hashfs1", "hashfs2", "gdeflate", "tobj", "sii3nk",
+              "cityhash", "writer"):
         args += ["--hidden-import", m]
     args += ["--paths", here]
     if dll:
         args += ["--add-binary", f"{dll}{sep}."]
-    args.append(os.path.join(here, "scs_packer.py"))
+    args.append(os.path.join(here, "scs.py"))
 
     print("running:", " ".join(args))
     subprocess.check_call(args)
     exe = os.path.join(here, "dist",
-                       "scs_packer.exe" if os.name == "nt" else "scs_packer")
+                       "scs_tool.exe" if os.name == "nt" else "scs_tool")
     print(f"\nbuilt: {exe}")
     if os.path.exists(exe):
         print(f"size: {os.path.getsize(exe):,} bytes")

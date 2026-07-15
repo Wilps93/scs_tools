@@ -1,26 +1,25 @@
 #!/usr/bin/env python3
 """
-scs.py -- SCS HashFS v2 archive tool (ETS2 / ATS .scs, game version 1.50+).
+scs.py -- unified SCS .scs archive tool: unpack AND pack (ETS2 / ATS).
 
 Commands
 --------
   info    <archive.scs>              Show header + entry statistics.
   list    <archive.scs> [--all]      List resolved file paths (--all: also
                                       show hash-only orphan entries).
-  extract <archive.scs> [out_dir]    Extract every entry to out_dir
-                                      (default: <archive_name>_extracted).
+  extract <archive.scs> [out_dir]    Extract every entry (default out_dir:
+                                      <archive_name>_extracted).
+  create  <archive.scs> <src_dir>    Pack a directory into a HashFS v2 archive
+                                      [--nocompress].
   cat     <archive.scs> <path>       Write one file's bytes to stdout.
 
-Extraction is byte-exact for all payload kinds:
-  * 0x00 store, 0x10 zlib             -> definitions, models, prefabs, sii, ...
-  * 0x30 GDeflate (DEFLATE64)         -> tobj/texture payloads
-Filenames are recovered by hashing the directory tree (CityHash64).  Entries
-whose path is not listed anywhere in the archive (a handful of engine-loaded
-root configs) are written under _orphans/<hash>.<sniffed-ext>.
+Extraction auto-detects HashFS v2, HashFS v1 and ZIP and is byte-exact for every
+payload kind (store / zlib / GDeflate-DEFLATE64).  Filenames are recovered by
+hashing the directory tree (CityHash64); tobj textures are reconstructed to
+standard .dds (+ .tobj) and 3nK-encoded SII is decoded transparently.  Entries
+listed in no directory are written under _orphans/<hash>.<sniffed-ext>.
 
-tobj entries store the combined tobj+texel object; their decompressed payload
-(raw texel/mip data) is written under the .tobj name.  Standalone .dds
-reconstruction from the image metadata is not performed (undocumented format).
+Creation writes HashFS v2 (zlib/store); textures are packed as ordinary files.
 """
 
 import sys
@@ -31,6 +30,7 @@ from hashfs2 import ScsError, COMPRESSION_NONE, COMPRESSION_ZLIB, COMPRESSION_GD
 from archive import open_archive
 import tobj
 import sii3nk
+import writer
 
 COMP_NAME = {COMPRESSION_NONE: "store", COMPRESSION_ZLIB: "zlib",
              COMPRESSION_GDEFLATE: "gdeflate"}
@@ -145,6 +145,24 @@ def cmd_extract(args):
             print(f"  ({n_err} errors)")
 
 
+def cmd_create(args):
+    import time
+    if not os.path.isdir(args.src):
+        sys.stderr.write(f"error: not a directory: {args.src}\n")
+        return 1
+    t0 = time.time()
+    try:
+        n_entries, n_files = writer.create_v2(args.archive, args.src,
+                                              compress=not args.nocompress)
+    except (OSError, ValueError) as ex:
+        sys.stderr.write(f"error: {ex}\n")
+        return 1
+    print(f"created {args.archive}  ({n_files} files, {n_entries} entries, "
+          f"{os.path.getsize(args.archive):,} bytes) in {time.time()-t0:.1f}s"
+          f"{'  [nocompress]' if args.nocompress else ''}")
+    return 0
+
+
 def cmd_cat(args):
     with open_archive(args.archive) as a:
         try:
@@ -170,6 +188,11 @@ def main(argv=None):
     pe.add_argument("--raw-3nk", action="store_true",
                     help="keep 3nK-encoded SII files encoded instead of decoding")
     pe.set_defaults(fn=cmd_extract)
+    pcr = sub.add_parser("create", help="pack a directory into a HashFS v2 .scs")
+    pcr.add_argument("archive"); pcr.add_argument("src", help="source directory")
+    pcr.add_argument("--nocompress", action="store_true",
+                     help="store files without zlib compression")
+    pcr.set_defaults(fn=cmd_create)
     pc = sub.add_parser("cat"); pc.add_argument("archive"); pc.add_argument("path")
     pc.set_defaults(fn=cmd_cat)
 
