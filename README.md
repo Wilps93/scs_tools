@@ -11,7 +11,8 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 
 | File | Purpose |
 |------|---------|
-| [`scs.py`](scs.py) | Command-line tool (`info` / `list` / `extract` / `cat`) |
+| [`scs_extractor.py`](scs_extractor.py) | Simple one-shot unpacker: `scs_extractor archive.scs [out]` |
+| [`scs.py`](scs.py) | Full command-line tool (`info` / `list` / `extract` / `cat`) |
 | [`archive.py`](archive.py) | `open_archive()` — sniffs & dispatches v2 / v1 / ZIP |
 | [`hashfs2.py`](hashfs2.py) | HashFS v2 parser + reader (header, indices, name tree, extraction) |
 | [`hashfs1.py`](hashfs1.py) | HashFS v1 parser + reader |
@@ -25,11 +26,21 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 
 ## Usage
 
+Simple one-shot unpacker (the easy way):
+
+```sh
+python scs_extractor.py archive.scs [output_path]   # extract everything
+scs_extractor.bat       archive.scs [output_path]   # Windows, no `python` prefix
+```
+`output_path` defaults to `<archive-name>_extracted/`.
+
+Full CLI with more commands/options:
+
 ```sh
 python scs.py info    def.scs
 python scs.py list    def.scs                # resolved file paths
 python scs.py list    core.scs --all         # also show hash-only orphans
-python scs.py extract def.scs  out_dir/      # extract everything
+python scs.py extract def.scs  out_dir/      # extract everything (--raw-tobj/--raw-3nk)
 python scs.py cat     version.scs version.sii
 ```
 
