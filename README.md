@@ -11,6 +11,9 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 
 | File | Purpose |
 |------|---------|
+| [`scs_packer.py`](scs_packer.py) | SCS-compatible `extract` / **`create`** CLI |
+| [`writer.py`](writer.py) | HashFS v2 archive writer (packing) |
+| [`build_exe.py`](build_exe.py) | Build a standalone `scs_packer.exe` (PyInstaller) |
 | [`scs_extractor.py`](scs_extractor.py) | Simple one-shot unpacker: `scs_extractor archive.scs [out]` |
 | [`scs.py`](scs.py) | Full command-line tool (`info` / `list` / `extract` / `cat`) |
 | [`archive.py`](archive.py) | `open_archive()` — sniffs & dispatches v2 / v1 / ZIP |
@@ -25,6 +28,24 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 | `tests/` | Validation scripts |
 
 ## Usage
+
+`scs_packer` — same interface as SCS Software's *Game Archive Packer*, and it
+**creates** archives too:
+
+```sh
+scs_packer extract archive.scs                 # extract into the current dir
+scs_packer extract archive.scs -root out/      # extract into out/
+scs_packer create  archive.scs -root src/      # pack src/ into a HashFS v2 .scs
+scs_packer create  archive.scs -root src/ -nocompress
+```
+
+A prebuilt Windows **`scs_packer.exe`** (standalone, no Python needed) is on the
+[Releases](../../releases) page. Or build it yourself — it auto-installs its one
+build dependency:
+
+```sh
+python build_exe.py            # -> dist/scs_packer.exe
+```
 
 Simple one-shot unpacker (the easy way):
 

@@ -14,10 +14,20 @@ venv/
 *.obj
 *.o
 
+# PyInstaller build artifacts (build the exe with `python build_exe.py`)
+/build/
+/dist/
+*.spec
+*.exe
+
 # Extraction output / scratch
 *_extracted/
 /out/
 /scratch/
+
+# Unrelated third-party content that happens to sit in this folder
+scs_sdk_*/
+gh.zip
 
 # Editor / OS
 .vscode/
