@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Native build artifacts (build locally from native/, see native/README.md)
+*.dll
+*.so
+*.dylib
+*.lib
+*.exp
+*.obj
+*.o
+
+# Extraction output / scratch
+*_extracted/
+/out/
+/scratch/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
