@@ -316,6 +316,12 @@ class _Reader:
         return n
 
 
+def _f32(value):
+    """Round a Python float to 32-bit precision, the way storing it back into
+    a `Single` does in the reference implementation."""
+    return _F32.unpack(_F32.pack(value))[0]
+
+
 def _placement(r, version):
     """Type 0x19: 7 floats (v1) or 8 with two biases packed into the 4th (v2+).
 
@@ -327,8 +333,11 @@ def _placement(r, version):
         return v
     v = r.floats(8)
     coef = int(v[3]) if math.isfinite(v[3]) else 0
-    x = v[0] + (((coef & 0xFFF) - 2048) << 9)
-    z = v[2] + ((((coef >> 12) & 0xFFF) - 2048) << 9)
+    # The reference stores the biased components back into a Single, so the
+    # addition rounds to 32 bits.  Leaving the sum at Python's double
+    # precision changes what the text writer prints for most large values.
+    x = _f32(v[0] + (((coef & 0xFFF) - 2048) << 9))
+    z = _f32(v[2] + ((((coef >> 12) & 0xFFF) - 2048) << 9))
     return (x, v[1], z, v[4], v[5], v[6], v[7])
 
 

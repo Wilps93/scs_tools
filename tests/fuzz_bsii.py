@@ -505,8 +505,15 @@ def classify_line(ours, theirs):
             continue
         bx, by = _bits(x), _bits(y)
         if bx is not None and bx == by and x.startswith("&") != y.startswith("&"):
-            labels.add("float-1e7-boundary")
-            continue
+            # Same bits, one side hex and one decimal.  That is only the 1e7
+            # rule if the value is actually at the boundary; anything else
+            # rendering this way is a real difference wearing the same shape,
+            # which is how a precision bug once hid in this bucket.
+            decimal = y if x.startswith("&") else x
+            value = float(decimal)
+            if abs(value) >= 1e7 and value.is_integer():
+                labels.add("float-1e7-boundary")
+                continue
         return None
     return labels or None
 

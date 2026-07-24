@@ -1,5 +1,10 @@
 # scs_tool — SCS `.scs` parser / unpacker
 
+> **A Rust rewrite is in progress in [`rust/`](rust/).** The SII half (`3nK`,
+> `ScsC`, `BSII`, CityHash64) is ported and verified byte-identical against
+> this implementation; the archive half is not yet. Use the Python tool for
+> archives, either for SII. See [`rust/README.md`](rust/README.md) for status.
+
 A correct, self-contained, pure-Python reader and extractor for SCS Software
 `.scs` archives (Euro Truck Simulator 2 / American Truck Simulator). Handles all
 three container formats — **HashFS v2** (game 1.50+), **HashFS v1**, and **ZIP**

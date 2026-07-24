@@ -34,3 +34,10 @@ gh.zip
 .idea/
 .DS_Store
 Thumbs.db
+
+# Rust
+/rust/target/
+# Vendored crates: a local workaround for unreliable crates.io access here,
+# not part of the project.  A networked `cargo build` needs neither.
+/rust/vendor/
+/rust/.cargo/config.toml
