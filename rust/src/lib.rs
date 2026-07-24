@@ -8,7 +8,14 @@
 //! `tests/conformance.rs` runs both over the same corpora and requires
 //! byte-identical output.
 
+pub mod archive;
 pub mod cityhash;
+pub mod gdeflate;
+pub mod hashfs1;
+pub mod hashfs2;
 pub mod sii;
+pub mod zip;
+
+pub use archive::Archive;
 
 pub use sii::{decode, detect, is_sii, Format};

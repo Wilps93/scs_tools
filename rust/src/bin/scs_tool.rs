@@ -1,7 +1,7 @@
 //! Command line front end.
 //!
-//! Only the SII half is ported so far; the archive commands still live in the
-//! Python implementation alongside this one.
+//! Archives and SII unit files.  The extract/create commands and the save
+//! analysis are still Python only while the port finishes.
 
 use std::process::ExitCode;
 
@@ -16,6 +16,13 @@ Commands
   detect <file>...           Report the encoding of each file.
   hash <path>...             CityHash64 of each archive path, as the archive
                              directory tree stores it.
+  info <archive.scs>         Header and entry statistics.
+  list <archive.scs>         Resolved file paths, one per line.
+  cat <archive.scs> <path>   One file's decompressed bytes to stdout.
+  digest <archive.scs>       For every entry: hash, size, CityHash64 of the
+                             decompressed payload, name.  Exercises the whole
+                             read path and is what the conformance check
+                             compares between implementations.
 ";
 
 fn main() -> ExitCode {
@@ -30,6 +37,10 @@ fn main() -> ExitCode {
         ["sii", file, out] => cmd_sii(file, Some(out)),
         ["detect", files @ ..] if !files.is_empty() => cmd_detect(files),
         ["hash", paths @ ..] if !paths.is_empty() => cmd_hash(paths),
+        ["info", archive] => cmd_info(archive),
+        ["list", archive] => cmd_list(archive),
+        ["cat", archive, path] => cmd_cat(archive, path),
+        ["digest", archive] => cmd_digest(archive),
         _ => {
             eprintln!("error: unrecognised arguments\n\n{USAGE}");
             ExitCode::from(2)
@@ -102,6 +113,97 @@ fn cmd_detect(paths: &[&str]) -> ExitCode {
 fn cmd_hash(paths: &[&str]) -> ExitCode {
     for path in paths {
         println!("{:016x}  {path}", scs_tool::cityhash::cityhash64(path.as_bytes()));
+    }
+    ExitCode::SUCCESS
+}
+
+fn open(archive: &str) -> Result<scs_tool::Archive, ExitCode> {
+    scs_tool::Archive::open(archive).map_err(|e| {
+        eprintln!("error: {archive}: {e}");
+        ExitCode::FAILURE
+    })
+}
+
+fn cmd_info(archive: &str) -> ExitCode {
+    let mut a = match open(archive) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+    println!("{:<15}: {archive}", "archive");
+    match std::fs::metadata(archive) {
+        Ok(m) => println!("{:<15}: {} bytes", "size", m.len()),
+        Err(_) => {}
+    }
+    for (label, value) in a.describe() {
+        println!("{label:<15}: {value}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_list(archive: &str) -> ExitCode {
+    let mut a = match open(archive) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+    let mut tree = a.build_tree();
+    tree.files.sort();
+    for f in &tree.files {
+        println!("{f}");
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_cat(archive: &str, path: &str) -> ExitCode {
+    let mut a = match open(archive) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+    match a.read_path(path) {
+        Ok(data) => {
+            use std::io::Write;
+            let decoded = sii::decode(&data, false).unwrap_or(data);
+            if let Err(e) = std::io::stdout().lock().write_all(&decoded) {
+                eprintln!("error: {e}");
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// One line per entry, in a stable order, so two implementations can be diffed.
+fn cmd_digest(archive: &str) -> ExitCode {
+    let mut a = match open(archive) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+    a.build_tree();
+    let mut failures = 0;
+    for e in a.entries() {
+        let hash = match e.key {
+            scs_tool::archive::Key::Hash(h) => h,
+            scs_tool::archive::Key::Index(i) => i as u64,
+        };
+        let kind = if e.is_dir { "d" } else { "f" };
+        let name = e.name.clone().unwrap_or_default();
+        match a.read(e.key) {
+            Ok(data) => println!(
+                "{hash:016x}	{kind}	{}	{:016x}	{name}",
+                data.len(),
+                scs_tool::cityhash::cityhash64(&data)
+            ),
+            Err(err) => {
+                println!("{hash:016x}	{kind}	ERROR	{err}	{name}");
+                failures += 1;
+            }
+        }
+    }
+    if failures > 0 {
+        eprintln!("{failures} entries failed to read");
     }
     ExitCode::SUCCESS
 }
