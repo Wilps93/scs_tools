@@ -26,7 +26,7 @@ import writer
 
 class _Args:
     raw_tobj = False
-    raw_3nk = False
+    raw_sii = False
 
 
 def _parse(argv):

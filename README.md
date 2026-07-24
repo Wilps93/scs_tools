@@ -22,7 +22,11 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 | [`cityhash.py`](cityhash.py) | Exact CityHash64 (the SCS variant) for path hashing |
 | [`gdeflate.py`](gdeflate.py) | Pure-Python GDeflate/DEFLATE64 decoder for texture payloads |
 | [`tobj.py`](tobj.py) | tobj texture → standard `.dds` + `.tobj` reconstruction |
-| [`sii3nk.py`](sii3nk.py) | 3nK-encoded SII decoder |
+| [`sii.py`](sii.py) | **SII front end** — sniffs the encoding and unwraps to text |
+| [`sii3nk.py`](sii3nk.py) | `3nK` XOR-obfuscated SII |
+| [`scsc.py`](scsc.py) | `ScsC` AES-256-CBC + zlib container (save games) |
+| [`bsii.py`](bsii.py) | `BSII` binary SII (v1/2/3) → textual `SiiNunit` |
+| [`aes.py`](aes.py) | Pure-Python AES-256-CBC decryption for `ScsC` |
 | [`FORMAT.md`](FORMAT.md) | Full binary-format specification |
 | `scs_gdeflate.dll` | *(optional)* native GDeflate accelerator; auto-detected |
 | `tests/` | Validation scripts |
@@ -40,6 +44,7 @@ scs_tool create  archive.scs src_dir --nocompress
 scs_tool list    archive.scs [--all]          # list file paths (--all: + orphans)
 scs_tool info    archive.scs                  # header + statistics
 scs_tool cat     archive.scs def/city.sii     # one file to stdout
+scs_tool sii     game.sii [out.sii]           # decode a standalone SII file
 ```
 (With Python, use `python scs.py <command> ...`.)
 
@@ -61,10 +66,40 @@ Extraction is **byte-exact** for every payload kind:
 
 Texture (`.tobj`) entries are reconstructed into standard **`.dds`** files
 (un-padding the D3D12 GPU layout, exact DXGI format) plus a matching `.tobj`
-descriptor; pass `--raw-tobj` to keep the raw payload. **3nK-encoded** SII files
-are decoded to text transparently (`--raw-3nk` to disable). File names are
+descriptor; pass `--raw-tobj` to keep the raw payload. File names are
 recovered from the directory tree via CityHash64; the few engine-loaded configs
 listed in no directory are written under `_orphans/<hash>.<ext>`.
+
+### SII decoding
+
+Unit files show up in four encodings, and they nest — an `ScsC` file decrypts to
+text *or* to binary `BSII`, and either may itself be `3nK`-encoded. Extraction
+unwraps all of them to plain text automatically (`--raw-sii` keeps them as-is),
+and `scs_tool sii` does the same for a file you already have on disk, such as a
+save game:
+
+| Magic | What it is | Handled by |
+|-------|------------|-----------|
+| `SiiNunit` | plain text | — |
+| `3nK\x01`  | byte-wise XOR against a seeded key table | [`sii3nk.py`](sii3nk.py) |
+| `ScsC`     | AES-256-CBC + zlib (save games) | [`scsc.py`](scsc.py) |
+| `BSII`     | binary serialisation, versions 1–3 | [`bsii.py`](bsii.py) |
+
+`BSII` is parsed in full — all 34 documented value types — and written back out
+as `SiiNunit` text matching SII_Decrypt's output, down to its float and
+identifier formatting. `bsii.parse()` also hands back the structure if you would
+rather walk it than re-parse text:
+
+```python
+import sii, bsii
+units = bsii.parse(sii.decode(open("game.sii", "rb").read(), keep_binary=True))
+for block in units.blocks_named("delivery_log_entry"):
+    print({f.name: v for f, v in units.fields(block)})
+```
+
+AES is implemented in pure Python (~0.8 MB/s), so there is still no required
+dependency; if `cryptography` or `pycryptodome` happens to be installed it is
+picked up automatically for a ~100× speedup.
 
 ### Optional native accelerator
 
@@ -92,7 +127,20 @@ This implementation was validated against ground truth, not just "it runs":
   R8G8B8A8/R8) was verified by a decode-coherence test: the correct format
   decodes to a smooth image, wrong ones to noise (e.g. `(3,5)` decodes cleanly
   only as BC5, meanRGB (127,127,0) = a normal map).
-* **3nK decode** — verified on the real `base_cfg` file → valid `SiiNunit` text.
+* **3nK decode** — verified on the real `base_cfg` file → valid `SiiNunit`
+  text, and against a straight byte-at-a-time reference for every seed.
+* **BSII** — the worked example from the format specification parses to the
+  structure counts and values that document states, and prints the identifiers
+  its reference tests expect. All 34 value types round-trip through a generated
+  file covering each one, in both the 7-float (v1) and 8-float-with-bias (v2/3)
+  placement layouts.
+* **AES-256-CBC** — the pure-Python implementation reproduces the FIPS-197
+  single-block vectors for all three key sizes and the four-block NIST
+  SP 800-38A CBC chain, and agrees byte for byte with the optional native
+  backends.
+* **ScsC** — decrypt + inflate verified on fixtures built with the published
+  game key, wrapping both text and `BSII` payloads; a wrong key is reported
+  rather than returning garbage.
 * **HashFS v1 / ZIP** — v1 implemented from the reference spec and validated on
   a synthesized archive; ZIP via `zipfile`.
 * **Core DEFLATE machinery** — cross-checked against `zlib`.

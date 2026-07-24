@@ -12,12 +12,15 @@ Commands
   create  <archive.scs> <src_dir>    Pack a directory into a HashFS v2 archive
                                       [--nocompress].
   cat     <archive.scs> <path>       Write one file's bytes to stdout.
+  sii     <file.sii> [out.sii]       Decode a standalone SII file (3nK / ScsC /
+                                      BSII) to text; stdout if no out path.
 
 Extraction auto-detects HashFS v2, HashFS v1 and ZIP and is byte-exact for every
 payload kind (store / zlib / GDeflate-DEFLATE64).  Filenames are recovered by
 hashing the directory tree (CityHash64); tobj textures are reconstructed to
-standard .dds (+ .tobj) and 3nK-encoded SII is decoded transparently.  Entries
-listed in no directory are written under _orphans/<hash>.<sniffed-ext>.
+standard .dds (+ .tobj) and encoded SII (3nK, ScsC, binary BSII) is decoded to
+text transparently.  Entries listed in no directory are written under
+_orphans/<hash>.<sniffed-ext>.
 
 Creation writes HashFS v2 (zlib/store); textures are packed as ordinary files.
 """
@@ -29,7 +32,7 @@ import argparse
 from hashfs2 import ScsError, COMPRESSION_NONE, COMPRESSION_ZLIB, COMPRESSION_GDEFLATE
 from archive import open_archive
 import tobj
-import sii3nk
+import sii
 import writer
 
 COMP_NAME = {COMPRESSION_NONE: "store", COMPRESSION_ZLIB: "zlib",
@@ -54,7 +57,7 @@ def _sniff_ext(data):
         return ".ogg"
     if data[:4] == b"RIFF":
         return ".wav"
-    if data[:3] == b"3nK":            # encrypted SII
+    if sii.is_sii(data):              # 3nK / ScsC / BSII
         return ".sii"
     if data[:4] == b"\x01\xab\x00\x00" or data[:4] == b"\x02\xab\x00\x00":
         return ".pmg"
@@ -90,7 +93,7 @@ def cmd_extract(args):
                                + "_extracted")
     with open_archive(args.archive) as a:
         a.build_tree()
-        n_ok = n_err = n_orphan = n_dds = 0
+        n_ok = n_err = n_orphan = n_dds = n_sii = 0
         total = 0
         for e in a.entries.values():
             if e.is_dir:
@@ -102,8 +105,14 @@ def cmd_extract(args):
                 sys.stderr.write(f"ERROR {hid}: {ex}\n")
                 n_err += 1
                 continue
-            if not args.raw_3nk:
-                data = sii3nk.decode(data)     # transparently decode 3nK SII
+            # Transparently decode encoded SII (3nK / ScsC / BSII) to text.  A
+            # file we cannot decode is written as-is rather than skipped.
+            if not args.raw_sii and sii.detect(data) not in (sii.TEXT, sii.UNKNOWN):
+                try:
+                    data = sii.decode(data)
+                    n_sii += 1
+                except sii.SiiError as ex:
+                    sys.stderr.write(f"WARN  {e.name or f'{e.hash:016x}'}: {ex}\n")
             # Reconstruct a .dds (+ .tobj descriptor) from tobj texture entries.
             if e.is_tobj and not args.raw_tobj and e.name:
                 img = next((p.header for p in e.parts if p.kind == 1), None)
@@ -139,6 +148,8 @@ def cmd_extract(args):
         print(f"\nextracted {n_ok:,} files ({total:,} bytes) to {out_dir}")
         if n_dds:
             print(f"  ({n_dds} textures reconstructed as .dds)")
+        if n_sii:
+            print(f"  ({n_sii} encoded SII files decoded to text)")
         if n_orphan:
             print(f"  ({n_orphan} unnamed orphans under _orphans/)")
         if n_err:
@@ -170,7 +181,33 @@ def cmd_cat(args):
         except KeyError:
             sys.stderr.write(f"not found: {args.path}\n")
             return 1
-        sys.stdout.buffer.write(sii3nk.decode(data))
+        if not args.raw_sii:
+            data = sii.decode(data, errors="ignore")
+        sys.stdout.buffer.write(data)
+    return 0
+
+
+def cmd_sii(args):
+    """Decode a standalone SII file that is already outside an archive."""
+    with open(args.file, "rb") as fh:
+        data = fh.read()
+    fmt = sii.detect(data)
+    if fmt == sii.UNKNOWN:
+        sys.stderr.write(f"error: {args.file} is not a SII file "
+                         f"(no SiiNunit / BSII / ScsC / 3nK signature)\n")
+        return 1
+    try:
+        out = sii.decode(data)
+    except sii.SiiError as ex:
+        sys.stderr.write(f"error: {ex}\n")
+        return 1
+    if args.out:
+        with open(args.out, "wb") as fh:
+            fh.write(out)
+        sys.stderr.write(f"{fmt} -> text: {len(data):,} -> {len(out):,} bytes "
+                         f"-> {args.out}\n")
+    else:
+        sys.stdout.buffer.write(out)
     return 0
 
 
@@ -185,8 +222,9 @@ def main(argv=None):
     pe.add_argument("out_dir", nargs="?")
     pe.add_argument("--raw-tobj", action="store_true",
                     help="keep tobj texture entries as raw payload instead of .dds")
-    pe.add_argument("--raw-3nk", action="store_true",
-                    help="keep 3nK-encoded SII files encoded instead of decoding")
+    pe.add_argument("--raw-sii", "--raw-3nk", action="store_true",
+                    help="keep encoded SII (3nK / ScsC / BSII) as-is instead of "
+                         "decoding it to text")
     pe.set_defaults(fn=cmd_extract)
     pcr = sub.add_parser("create", help="pack a directory into a HashFS v2 .scs")
     pcr.add_argument("archive"); pcr.add_argument("src", help="source directory")
@@ -194,7 +232,13 @@ def main(argv=None):
                      help="store files without zlib compression")
     pcr.set_defaults(fn=cmd_create)
     pc = sub.add_parser("cat"); pc.add_argument("archive"); pc.add_argument("path")
+    pc.add_argument("--raw-sii", action="store_true",
+                    help="do not decode encoded SII before writing")
     pc.set_defaults(fn=cmd_cat)
+    ps = sub.add_parser("sii", help="decode a standalone SII file to text")
+    ps.add_argument("file", help="a .sii file (text, 3nK, ScsC or BSII)")
+    ps.add_argument("out", nargs="?", help="output path (default: stdout)")
+    ps.set_defaults(fn=cmd_sii)
 
     args = p.parse_args(argv)
     try:

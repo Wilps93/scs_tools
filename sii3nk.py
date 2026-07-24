@@ -37,20 +37,13 @@ def decode(data):
     if not is_3nk(data):
         return data
     seed = data[5]
-    body = bytearray(data[6:])
-    for j in range(len(body)):
-        body[j] ^= KEY[(seed + j) & 0xFF]
-    return bytes(body)
-
-
-if __name__ == "__main__":
-    import sys, os
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    from archive import open_archive
-    GAME = r"f:\SteamLibrary\steamapps\common\Euro Truck Simulator 2"
-    with open_archive(os.path.join(GAME, "base_cfg.scs")) as a:
-        a.build_tree()
-        e = next(x for x in a.entries.values() if x.name is None and not x.is_dir)
-        raw = a.read_raw(e)
-        out = decode(raw)
-        print("decoded head:", out[:60])
+    body = data[6:]
+    if not body:
+        return b""
+    # The key stream is just the table rotated by the seed, repeating every 256
+    # bytes -- build it once and XOR the whole payload as one big integer,
+    # which keeps the work in C instead of a per-byte Python loop.
+    page = KEY[seed:] + KEY[:seed]
+    stream = (page * (len(body) // 256 + 1))[:len(body)]
+    xored = int.from_bytes(body, "big") ^ int.from_bytes(stream, "big")
+    return xored.to_bytes(len(body), "big")

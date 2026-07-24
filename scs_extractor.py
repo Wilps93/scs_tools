@@ -11,7 +11,7 @@ defaults to "<archive-name>_extracted" in the current directory.
 Everything is handled automatically: store / zlib / GDeflate(DEFLATE64) payloads,
 CityHash64 filename recovery, tobj textures -> standard .dds (+ .tobj), and
 transparent 3nK-encoded SII decoding.  Use the full CLI (`scs.py`) for options
-like --raw-tobj / --raw-3nk / list / info / cat.
+like --raw-tobj / --raw-sii / list / info / cat.
 """
 
 import os
@@ -24,7 +24,7 @@ from hashfs2 import ScsError
 
 class _Args:
     raw_tobj = False
-    raw_3nk = False
+    raw_sii = False
     out_dir = None
     archive = None
 

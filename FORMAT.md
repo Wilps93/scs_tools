@@ -289,14 +289,72 @@ The tool auto-detects the container from the header (`open_archive`). Older
 
 ---
 
-## 9. `3nK`-encoded SII
+## 9. SII unit files
 
-A few SII units the engine loads (e.g. `base_cfg`) are stored **3nK-encoded**
-rather than as plain `SiiNunit` text. Header (6 bytes): `u32 signature =
-0x014B6E33` (`"3nK\x01"`), `u8` unknown, `u8` seed. Each payload byte `j` is
-`byte ^= KEY[(seed + j) & 0xFF]`, where `KEY[i] = (((i<<2) ^ ~i) << 3) ^ i` (low
-8 bits). The reader decodes these transparently. See [`sii3nk.py`](sii3nk.py).
-(This is distinct from the AES-256 `ScsC` format used for save games.)
+A `.sii` file holds serialised *units*. It comes in four shapes, told apart by
+the first bytes, and they nest: an `ScsC` file decrypts to text **or** to
+`BSII`, and either may itself be `3nK`-encoded.
+[`sii.py`](sii.py) sniffs and unwraps until textual `SiiNunit` is left.
+
+| Magic | Format | Module |
+|-------|--------|--------|
+| `SiiNunit` | plain text | — |
+| `3nK\x01`  | XOR-obfuscated text | [`sii3nk.py`](sii3nk.py) |
+| `ScsC`     | AES-256-CBC + zlib | [`scsc.py`](scsc.py), [`aes.py`](aes.py) |
+| `BSII`     | binary serialisation | [`bsii.py`](bsii.py) |
+
+### 9.1 `3nK`
+
+A few units the engine loads (e.g. `base_cfg`) are stored **3nK-encoded**.
+Header (6 bytes): `u32 signature = 0x014B6E33` (`"3nK\x01"`), `u8` unknown,
+`u8` seed. Each payload byte `j` is `byte ^= KEY[(seed + j) & 0xFF]`, where
+`KEY[i] = (((i<<2) ^ ~i) << 3) ^ i` (low 8 bits). The key stream is just the
+table rotated by the seed and repeated every 256 bytes.
+
+### 9.2 `ScsC`
+
+Save games and some configs. A 56-byte header — `char[4] "ScsC"`, `u8[32] hmac`,
+`u8[16] iv`, `u32 size` — followed by AES-256-CBC ciphertext (no padding; a
+whole number of 16-byte blocks). The key is fixed and public. Decrypting yields
+a zlib stream that inflates to `size` bytes of text or `BSII`. The HMAC is not
+verified — neither reference decoder does, and the field's derivation is not
+documented.
+
+### 9.3 `BSII`
+
+`u32 signature = 0x49495342` (`"BSII"`), `u32 version` (1, 2 or 3), then a
+stream of blocks, each starting with a `u32` block type:
+
+* **type 0 — structure block.** `u8 validity`, `u32 structure id` (non-zero,
+  unique), `String name`, then `(u32 value type, String name, type-specific
+  data)` repeated until a value type of `0`. Validity `0` instead marks the end
+  of the file. Type `0x37` (ordinal string) carries its `u32 -> String` table
+  here.
+* **type N — data block**, an instance of structure `N`: an ID followed by the
+  field values back to back, with no separators or padding. The structure that
+  defines them always appears earlier in the file.
+
+Strings are `u32` length + that many bytes, never terminated. *Encoded* strings
+pack up to 12 characters of `[0-9a-z_]` into 63 bits as a base-38 number, low
+digit first; bit 63 is reserved. An **ID** is a `u8` count followed by that many
+encoded strings, joined with `.`; a count of `0xFF` means one raw `u64` printed
+as `_nameless.<hex groups>`, and a count of `0` prints as `null`.
+
+34 value types are implemented — see `bsii.ARRAY_OF` and `bsii._FMT`. Two
+details are worth calling out:
+
+* **Placement** (`0x19`, and `0x1A` for arrays) is 7 floats in version 1 but 8
+  in versions 2 and 3, where the hidden 4th component packs two bias values:
+  truncate it to an integer, then add `((c & 0xFFF) - 2048) << 9` to the first
+  component and `(((c >> 12) & 0xFFF) - 2048) << 9` to the third. The 4th is
+  then dropped; both versions print as `(x, y, z) (a; b, c, d)`.
+* **Floats** print as a plain integer when the value is integral and below
+  `1e7`, otherwise as `&` followed by the raw 32-bit pattern in hex. `u16`,
+  `u32` and `u64` at their maximum print as `nil`.
+
+Text output matches SII_Decrypt's, including its quoting rule: a value made
+only of `[0-9A-Za-z_]` is written bare, anything else is quoted with bytes
+outside `32..127` escaped as `\xNN`.
 
 ---
 
@@ -308,3 +366,9 @@ rather than as plain `SiiNunit` text. Header (6 bytes): `u32 signature =
   `lib/deflate_constants.h`, `lib/deflate_decompress.c` — GDeflate / DEFLATE64.
 * Microsoft **DirectStorage** `GDeflate/GDeflate/TileStream.h` — tile header.
 * SCS Modding Wiki, *Documentation/Tools/Game Archive Packer*.
+* **SII_Decrypt** (TheLazyTomcat) — `Documents/Binary SII - {Format,Types}.txt`
+  for the BSII layout and type table, `Source/SII_Decrypt_Decryptor.pas` for
+  `ScsC`, and `Source/SII_Decode_*` for the exact text formatting.
+* **3nK_Transcode** (TheLazyTomcat) — the 3nK key schedule.
+* **sii-decode-rs** (fangyi-zhou) — a Rust implementation of the same formats,
+  cross-checked against while porting.
