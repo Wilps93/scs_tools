@@ -14,6 +14,8 @@ Commands
   cat     <archive.scs> <path>       Write one file's bytes to stdout.
   sii     <file.sii> [out.sii]       Decode a standalone SII file (3nK / ScsC /
                                       BSII) to text; stdout if no out path.
+  save    <game.sii> [--game DIR]    Summarise an ETS2 / ATS save game's
+                                      delivery log [--json] [--deliveries].
 
 Extraction auto-detects HashFS v2, HashFS v1 and ZIP and is byte-exact for every
 payload kind (store / zlib / GDeflate-DEFLATE64).  Filenames are recovered by
@@ -211,6 +213,38 @@ def cmd_sii(args):
     return 0
 
 
+def cmd_save(args):
+    """Summarise an ETS2 / ATS save game."""
+    import ets2
+    with open(args.file, "rb") as fh:
+        data = fh.read()
+    try:
+        save = ets2.load(data)
+    except (ets2.SaveError, sii.SiiError) as ex:
+        sys.stderr.write(f"error: {ex}\n")
+        return 1
+    meta = None
+    if args.game:
+        if not os.path.isdir(args.game):
+            sys.stderr.write(f"error: not a directory: {args.game}\n")
+            return 1
+        sys.stderr.write(f"reading cargo definitions from {args.game} ...\n")
+        meta = ets2.cargo_metadata(args.game)
+        sys.stderr.write(f"  {len(meta):,} cargo definitions\n")
+    stats = save.analytics(meta)
+    if args.json:
+        import json
+        print(json.dumps(stats, indent=1, default=list))
+    elif args.deliveries:
+        for d in save.deliveries:
+            print(f"{d.distance_km:6} km  {d.revenue:12,.0f}  "
+                  f"{d.cargo_id:24} {d.source_id} -> {d.destination_id}  "
+                  f"[{d.job_type}] {d.brand}")
+    else:
+        print(ets2.format_report(stats))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="SCS HashFS v2 archive tool")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -239,6 +273,15 @@ def main(argv=None):
     ps.add_argument("file", help="a .sii file (text, 3nK, ScsC or BSII)")
     ps.add_argument("out", nargs="?", help="output path (default: stdout)")
     ps.set_defaults(fn=cmd_sii)
+    pv = sub.add_parser("save", help="summarise an ETS2 / ATS save game")
+    pv.add_argument("file", help="a save game.sii")
+    pv.add_argument("--game", metavar="DIR",
+                    help="game install directory, to read cargo definitions "
+                         "from its archives and add the trailer/ADR breakdowns")
+    pv.add_argument("--json", action="store_true", help="machine-readable output")
+    pv.add_argument("--deliveries", action="store_true",
+                    help="list every delivery instead of the summary")
+    pv.set_defaults(fn=cmd_save)
 
     args = p.parse_args(argv)
     try:

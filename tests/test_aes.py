@@ -72,6 +72,34 @@ data = bytes((i * 37 + 11) & 0xFF for i in range(16 * 64))
 ref = aes._decrypt_cbc_python(KEY, IV, data)
 check("64 blocks vs backend", aes.decrypt_cbc(KEY, IV, data), ref)
 
+# Every backend available on this machine must agree with the reference, not
+# just the one that happened to be selected.
+print("all available backends")
+for name, build in aes._CANDIDATES:
+    try:
+        run = build()
+    except Exception as ex:                                      # noqa: BLE001
+        print(f"  --   {name} not available ({type(ex).__name__})")
+        continue
+    check(f"{name} matches pure python", run(KEY, IV, data), ref)
+    for bits, k in ((128, KEY[:16]), (192, KEY[:24]), (256, KEY)):
+        check(f"{name} AES-{bits}",
+              run(k, IV, data), aes._decrypt_cbc_python(k, IV, data))
+
+# A backend that disagrees with the known-answer vector must be rejected
+# rather than used: silently wrong plaintext is the worst outcome here.
+print("backend self-test rejects a bad implementation")
+saved = aes._CANDIDATES[:]
+try:
+    aes._CANDIDATES[:] = [("sabotage", lambda: (lambda k, i, d: b"\x00" * len(d)))]
+    name, _ = aes._find_backend()
+    check("wrong backend rejected", name, "python")
+    aes._CANDIDATES[:] = [("sabotage", lambda: (_ for _ in ()).throw(OSError("nope")))]
+    name, _ = aes._find_backend()
+    check("broken backend rejected", name, "python")
+finally:
+    aes._CANDIDATES[:] = saved
+
 t0 = time.time()
 aes._decrypt_cbc_python(KEY, IV, bytes(1 << 18))
 print(f"pure-python speed: {0.25 / (time.time() - t0):.2f} MB/s")

@@ -14,7 +14,8 @@ authors.
 | `.tobj` header/enum layout | **ConverterPIX** by *mwl4* | github.com/mwl4/ConverterPIX | GPL-3.0 (referenced for the struct layout only) |
 | `sii3nk.py` (3nK decode algorithm) | **3nK_Transcode** by *TheLazyTomcat* | github.com/TheLazyTomcat/3nK_Transcode | (algorithm reference) |
 | `bsii.py`, `scsc.py` (BSII layout & type table, ScsC container, text output rules) | **SII_Decrypt** by *František Milt (TheLazyTomcat)* | github.com/TheLazyTomcat/SII_Decrypt | MPL-2.0 (referenced for the format documentation and algorithms) |
-| `bsii.py` (cross-checked while porting) | **sii-decode-rs** by *fangyi-zhou* | github.com/fangyi-zhou/sii-decode-rs | MIT |
+| `bsii.py` (cross-checked while porting), `tests/fuzz_bsii.py` (differential reference) | **sii-decode-rs** by *fangyi-zhou* | github.com/fangyi-zhou/sii-decode-rs | MIT |
+| `ets2.py` (delivery-log `params` slot numbers) | SCS forum community reverse engineering | forum.scssoft.com, topic 317674 | (findings, not code) |
 | `aes.py` (table-driven equivalent inverse cipher) | **Rijndael reference implementation** (`rijndael-alg-fst.c`, Daemen/Rijmen/Barreto) | public domain | public domain |
 
 Notes:

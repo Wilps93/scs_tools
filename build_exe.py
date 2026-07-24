@@ -40,7 +40,7 @@ def main():
             "--workpath", os.path.join(here, "build"),
             "--specpath", os.path.join(here, "build")]
     for m in ("archive", "hashfs1", "hashfs2", "gdeflate", "tobj", "sii",
-              "sii3nk", "bsii", "scsc", "aes", "cityhash", "writer"):
+              "sii3nk", "bsii", "scsc", "aes", "ets2", "cityhash", "writer"):
         args += ["--hidden-import", m]
     args += ["--paths", here]
     if dll:

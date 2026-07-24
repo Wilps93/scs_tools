@@ -26,7 +26,8 @@ The complete on-disk format is documented in **[FORMAT.md](FORMAT.md)**.
 | [`sii3nk.py`](sii3nk.py) | `3nK` XOR-obfuscated SII |
 | [`scsc.py`](scsc.py) | `ScsC` AES-256-CBC + zlib container (save games) |
 | [`bsii.py`](bsii.py) | `BSII` binary SII (v1/2/3) → textual `SiiNunit` |
-| [`aes.py`](aes.py) | Pure-Python AES-256-CBC decryption for `ScsC` |
+| [`aes.py`](aes.py) | AES-256-CBC decryption for `ScsC` (OS crypto, else pure Python) |
+| [`ets2.py`](ets2.py) | Save-game analysis: delivery log, cargo metadata |
 | [`FORMAT.md`](FORMAT.md) | Full binary-format specification |
 | `scs_gdeflate.dll` | *(optional)* native GDeflate accelerator; auto-detected |
 | `tests/` | Validation scripts |
@@ -45,6 +46,7 @@ scs_tool list    archive.scs [--all]          # list file paths (--all: + orphan
 scs_tool info    archive.scs                  # header + statistics
 scs_tool cat     archive.scs def/city.sii     # one file to stdout
 scs_tool sii     game.sii [out.sii]           # decode a standalone SII file
+scs_tool save    game.sii [--game DIR]        # summarise a save's delivery log
 ```
 (With Python, use `python scs.py <command> ...`.)
 
@@ -97,9 +99,31 @@ for block in units.blocks_named("delivery_log_entry"):
     print({f.name: v for f, v in units.fields(block)})
 ```
 
-AES is implemented in pure Python (~0.8 MB/s), so there is still no required
-dependency; if `cryptography` or `pycryptodome` happens to be installed it is
-picked up automatically for a ~100× speedup.
+**AES needs no dependency and is not slow.** The operating system already ships
+AES and `ctypes` is in the standard library, so `aes.py` decrypts through
+Windows CNG (`bcrypt.dll`) or OpenSSL's `libcrypto` — **~535 MB/s measured**,
+nothing to install. `cryptography` and `pycryptodome` are used if present, and a
+pure-Python implementation (~0.8 MB/s) is the last resort. Every backend must
+reproduce a FIPS-197 known-answer vector before it is selected: one that is
+missing, too old or subtly different is rejected rather than trusted, because
+silently wrong plaintext is the worst possible outcome here.
+
+### Save games
+
+`scs_tool save` reads a profile's delivery log and reports on it:
+
+```sh
+scs_tool save "…/profiles/<id>/save/1/game.sii"
+scs_tool save game.sii --game "…/Euro Truck Simulator 2"   # + cargo breakdowns
+scs_tool save game.sii --json                              # machine-readable
+```
+
+Passing `--game` reads the `cargo_data` definitions out of the installed
+archives, so the trailer-body-type, cargo-group and ADR breakdowns reflect
+**that installation's DLC** rather than a table baked into this tool — 484
+cargo definitions on the machine this was developed against. The delivery-log
+field positions themselves are community reverse engineering, not documented
+format, and are the least certain thing in the project.
 
 ### Optional native accelerator
 
@@ -134,6 +158,16 @@ This implementation was validated against ground truth, not just "it runs":
   its reference tests expect. All 34 value types round-trip through a generated
   file covering each one, in both the 7-float (v1) and 8-float-with-bias (v2/3)
   placement layouts.
+* **BSII, differentially** — [`tests/fuzz_bsii.py`](tests/fuzz_bsii.py)
+  generates random valid BSII files and compares our text output byte for byte
+  against [`sii-decode-rs`](https://github.com/fangyi-zhou/sii-decode-rs), an
+  independent implementation descended from SII_Decrypt. **3,000 random files,
+  0 unexplained divergences**; a third of them wrapped in `ScsC` so the AES and
+  zlib paths are cross-checked too. The two differences that do show up are
+  both bugs in the reference, and the harness classifies them:
+  it drops leading zeros from hex floats (Pascal uses `IntToHex(v, 8)`, and all
+  400k hex floats in this game's own `.sii` files are 8 digits wide), and it
+  mis-handles the ±1e7 decimal/hex boundary.
 * **AES-256-CBC** — the pure-Python implementation reproduces the FIPS-197
   single-block vectors for all three key sizes and the four-block NIST
   SP 800-38A CBC chain, and agrees byte for byte with the optional native
@@ -153,6 +187,18 @@ This implementation was validated against ground truth, not just "it runs":
 * A handful of engine-internal SII units are loaded by a hard-coded path listed
   in no directory; known ones are resolved (see `KNOWN_FILES`), the rest are
   extracted by hash under `_orphans/`.
+* **The `BSII` and `ScsC` paths have never run against a file the game wrote.**
+  A sweep of every archive in a full retail install — 115 archives, 274,440
+  candidate entries — found 165,559 text SII units, exactly one `3nK` file
+  (`base_cfg`) and **zero** `BSII` or `ScsC`. Those formats live in save games
+  and some mods, neither of which was available here. What stands in for real
+  data is the differential harness above and the fact that unknown value types
+  raise with the offset and type id rather than guessing. If you have a save,
+  running `scs_tool save` on it is the most useful thing you can do for this
+  project.
+* The format specification this is built on describes itself as an educated
+  guess, and several value types in its table are marked unknown. A save that
+  uses one will produce a clear error naming the type, not silent nonsense.
 
 ## Validation
 
