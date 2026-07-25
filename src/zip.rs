@@ -296,7 +296,7 @@ mod tests {
             .write_all(&stored_zip("manifest.sii", body))
             .unwrap();
 
-        let mut z = ZipArchive::open(&path).unwrap();
+        let z = ZipArchive::open(&path).unwrap();
         assert_eq!(z.members.len(), 1);
         assert_eq!(z.members[0].name, "manifest.sii");
         assert!(!z.members[0].is_dir);

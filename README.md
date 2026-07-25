@@ -54,10 +54,16 @@ Measured on 12 cores against a retail installation:
 | `digest dlc_greece.scs` (10,461 entries, textures) | 6.19 s | **0.96 s** |
 | `digest dlc_lines.scs` (2,351 GDeflate textures) | 7.97 s | **1.09 s** |
 | `extract dlc_bobcat.scs` (2,278 files) | 2.46 s | **1.03 s** |
+| `create` from a 7,523-file tree | 101.6 s | **25.5 s** |
 
 `SCS_TOOL_THREADS=n` pins the worker count; the default is
-`available_parallelism()`. Single-threaded output is byte-identical to
-parallel output — the integration tests assert it.
+`available_parallelism()`.
+
+**Thread count never changes the output.** `create` decides the archive layout
+after compression, in entry order, so a parallel build is byte-identical to a
+serial one; `digest` writes into per-index slots and prints in hash order.
+Both are asserted by tests, because a tool used to compare things is worse than
+useless if its own output shifts between runs.
 
 Extraction is **byte-exact** for every payload kind:
 

@@ -209,32 +209,17 @@ pub fn create(archive_path: &Path, root: &Path, compress: bool) -> Result<Summar
         });
     }
 
-    // Compress and lay the payloads out 16-byte aligned after the header.
+    // Compress the payloads.  Deflate dominates the cost of packing and each
+    // entry is independent, so this runs across cores; the layout that follows
+    // stays sequential because offsets depend on the order.
+    compress_all(&mut entries, compress)?;
+
+    // Lay the payloads out 16-byte aligned after the header.
     let mut offset = 0u64;
     for e in &mut entries {
-        let raw = std::mem::take(&mut e.stored);
-        e.usize_bytes = raw.len();
-        let (stored, comp) = if compress && !raw.is_empty() {
-            let z = deflate(&raw);
-            if z.len() < raw.len() {
-                (z, COMP_ZLIB)
-            } else {
-                (raw, COMP_NONE)
-            }
-        } else {
-            (raw, COMP_NONE)
-        };
-        if e.usize_bytes > MAX_ENTRY_SIZE || stored.len() > MAX_ENTRY_SIZE {
-            return Err(Error::TooLarge {
-                name: e.name.clone(),
-                size: e.usize_bytes.max(stored.len()),
-            });
-        }
         e.offset = offset;
-        e.pad = (16 - stored.len() % 16) % 16;
-        offset += (stored.len() + e.pad) as u64;
-        e.stored = stored;
-        e.comp = comp;
+        e.pad = (16 - e.stored.len() % 16) % 16;
+        offset += (e.stored.len() + e.pad) as u64;
     }
 
     let start1 = DATA_START + offset;
@@ -310,6 +295,109 @@ pub fn create(archive_path: &Path, root: &Path, compress: bool) -> Result<Summar
     })
 }
 
+/// How many threads to compress with.
+fn worker_count() -> usize {
+    std::env::var("SCS_TOOL_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+        })
+}
+
+/// Compress every staged payload in place, in parallel.
+///
+/// A payload is kept uncompressed when deflate does not actually shrink it,
+/// which is common for the small directory listings and for already-compressed
+/// assets like `.dds` and `.ogg`.
+fn compress_all(entries: &mut [Staged], compress: bool) -> Result<(), Error> {
+    let threads = worker_count().min(entries.len().max(1));
+    if threads <= 1 {
+        for e in entries.iter_mut() {
+            compress_one(e, compress)?;
+        }
+        return Ok(());
+    }
+
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failure: std::sync::Mutex<Option<Error>> = std::sync::Mutex::new(None);
+    {
+        // Each slot is touched by exactly one worker; the lock is only held
+        // long enough to hand the slot over, not for the deflate itself.
+        let mut slots: Vec<&mut Staged> = entries.iter_mut().collect();
+        let slots = std::sync::Mutex::new(&mut slots);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let raw = {
+                        let mut guard = slots.lock().expect("slot mutex");
+                        let Some(slot) = guard.get_mut(i) else { break };
+                        std::mem::take(&mut slot.stored)
+                    };
+                    let len = raw.len();
+                    let (stored, comp) = if compress && !raw.is_empty() {
+                        let z = deflate(&raw);
+                        if z.len() < raw.len() {
+                            (z, COMP_ZLIB)
+                        } else {
+                            (raw, COMP_NONE)
+                        }
+                    } else {
+                        (raw, COMP_NONE)
+                    };
+                    let mut guard = slots.lock().expect("slot mutex");
+                    let slot = &mut guard[i];
+                    if len > MAX_ENTRY_SIZE || stored.len() > MAX_ENTRY_SIZE {
+                        let mut f = failure.lock().expect("failure mutex");
+                        if f.is_none() {
+                            *f = Some(Error::TooLarge {
+                                name: slot.name.clone(),
+                                size: len.max(stored.len()),
+                            });
+                        }
+                        // Keep going: the error is reported once the scope ends.
+                    }
+                    slot.usize_bytes = len;
+                    slot.stored = stored;
+                    slot.comp = comp;
+                });
+            }
+        });
+    }
+    match failure.into_inner().expect("failure mutex") {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+fn compress_one(e: &mut Staged, compress: bool) -> Result<(), Error> {
+    let raw = std::mem::take(&mut e.stored);
+    e.usize_bytes = raw.len();
+    let (stored, comp) = if compress && !raw.is_empty() {
+        let z = deflate(&raw);
+        if z.len() < raw.len() {
+            (z, COMP_ZLIB)
+        } else {
+            (raw, COMP_NONE)
+        }
+    } else {
+        (raw, COMP_NONE)
+    };
+    if e.usize_bytes > MAX_ENTRY_SIZE || stored.len() > MAX_ENTRY_SIZE {
+        return Err(Error::TooLarge {
+            name: e.name.clone(),
+            size: e.usize_bytes.max(stored.len()),
+        });
+    }
+    e.stored = stored;
+    e.comp = comp;
+    Ok(())
+}
+
 fn deflate(data: &[u8]) -> Vec<u8> {
     use flate2::write::ZlibEncoder;
     use flate2::Compression;
@@ -373,6 +461,50 @@ mod tests {
         let _ = fs::remove_dir_all(&base);
     }
 
+    /// Threading must not change a byte of the output: the layout is decided
+    /// after compression, in entry order, precisely so that it cannot.
+    #[test]
+    fn parallel_and_serial_writers_agree() {
+        let base = std::env::temp_dir().join("scs_tool_writer_parallel");
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        fs::create_dir_all(src.join("def/city")).unwrap();
+
+        // Enough entries, and enough variety in how well they compress, that
+        // the workers finish out of order.
+        for i in 0..200 {
+            let body: Vec<u8> = match i % 3 {
+                0 => format!("city data {i} ").repeat(300).into_bytes(),
+                1 => (0..=255u8).cycle().take(1000 + i * 7).collect(),
+                _ => Vec::new(),
+            };
+            fs::write(src.join(format!("def/city/f{i:03}.sii")), body).unwrap();
+        }
+
+        let parallel = base.join("parallel.scs");
+        let serial = base.join("serial.scs");
+        create(&parallel, &src, true).unwrap();
+        std::env::set_var("SCS_TOOL_THREADS", "1");
+        create(&serial, &src, true).unwrap();
+        std::env::remove_var("SCS_TOOL_THREADS");
+
+        assert_eq!(
+            fs::read(&parallel).unwrap(),
+            fs::read(&serial).unwrap(),
+            "the writer must not depend on thread count"
+        );
+
+        // And the result is still readable, not just reproducible.
+        let mut back = crate::hashfs2::HashFsV2::open(&parallel).unwrap();
+        assert_eq!(back.build_tree().files.len(), 200);
+        assert_eq!(
+            back.read_path("def/city/f000.sii").unwrap(),
+            fs::read(src.join("def/city/f000.sii")).unwrap()
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn stores_when_compression_does_not_help() {
         let base = std::env::temp_dir().join("scs_tool_writer_store");
@@ -384,7 +516,7 @@ mod tests {
         let archive = base.join("out.scs");
         create(&archive, &src, true).unwrap();
 
-        let mut fs2 = crate::hashfs2::HashFsV2::open(&archive).unwrap();
+        let fs2 = crate::hashfs2::HashFsV2::open(&archive).unwrap();
         let hash = cityhash64(b"t.bin");
         assert_eq!(fs2.entries[&hash].compression, COMP_NONE);
         assert_eq!(fs2.read_path("t.bin").unwrap(), [0x1f, 0x8b, 0x42, 0x99]);
