@@ -121,17 +121,27 @@ This implementation was validated against ground truth, not just "it runs".
   mis-handles the ±1e7 decimal/hex boundary).
 * **3nK** — verified on the real `base_cfg` file, and against a byte-at-a-time
   reference for every seed.
-* **HashFS v1 / ZIP** — v1 implemented from the reference spec; ZIP covers
-  stored and deflated members and reports encryption, Zip64 and multi-disk as
-  errors rather than guessing.
+* **HashFS v1 / ZIP** — neither appears in a modern installation, so
+  [`tests/synthetic_archives.rs`](tests/synthetic_archives.rs) builds both by
+  hand from the specification (not with this crate's writer, which could share
+  a misunderstanding with the reader) and reads them back through the normal
+  dispatcher: name recovery, the compressed and stored paths, and a full
+  extraction. ZIP reports encryption, Zip64 and multi-disk as errors rather
+  than guessing.
 
 ### Testing
 
 ```sh
-cargo test                    # unit tests, no game installation needed
-cargo test --release          # + integration tests, if a game dir is found
+cargo test                    # unit + synthetic archives, no game needed
+cargo test --release          # + real-archive tests, if a game dir is found
 SCS_GAME_DIR=/path/to/game cargo test --release
 ```
+
+| Suite | What it needs | Covers |
+|-------|---------------|--------|
+| unit tests (48) | nothing | formats, tables, encodings, edge cases |
+| [`synthetic_archives.rs`](tests/synthetic_archives.rs) (4) | nothing | HashFS v1 and ZIP, built from the spec |
+| [`real_archives.rs`](tests/real_archives.rs) (5) | a game install | HashFS v2 at scale, CityHash, GDeflate, tobj |
 
 [`tests/real_archives.rs`](tests/real_archives.rs) exercises the library
 against a real installation: it indexes every archive, reads payloads from the
