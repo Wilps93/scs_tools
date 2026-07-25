@@ -231,7 +231,7 @@ fn cmd_list(archive: &str) -> ExitCode {
 }
 
 fn cmd_cat(archive: &str, path: &str) -> ExitCode {
-    let mut a = match open(archive) {
+    let a = match open(archive) {
         Ok(a) => a,
         Err(code) => return code,
     };
@@ -252,33 +252,66 @@ fn cmd_cat(archive: &str, path: &str) -> ExitCode {
     }
 }
 
-/// One line per entry, in a stable order, so two implementations can be diffed.
+/// One line per entry, in hash order, describing the whole read path.
+///
+/// Entries are processed in parallel but printed in order, so the output is
+/// reproducible and can be diffed between runs or builds.
 fn cmd_digest(archive: &str) -> ExitCode {
+    use std::io::Write;
+
     let mut a = match open(archive) {
         Ok(a) => a,
         Err(code) => return code,
     };
     a.build_tree();
-    let mut failures = 0;
-    for e in a.entries() {
-        let hash = match e.key {
-            scs_tool::archive::Key::Hash(h) => h,
-            scs_tool::archive::Key::Index(i) => i as u64,
-        };
-        let kind = if e.is_dir { "d" } else { "f" };
-        let name = e.name.clone().unwrap_or_default();
-        match a.read(e.key) {
-            Ok(data) => println!(
-                "{hash:016x}	{kind}	{}	{:016x}	{name}",
-                data.len(),
-                scs_tool::cityhash::cityhash64(&data)
-            ),
-            Err(err) => {
-                println!("{hash:016x}	{kind}	ERROR	{err}	{name}");
-                failures += 1;
+    let entries = a.entries();
+    let mut lines: Vec<String> = vec![String::new(); entries.len()];
+    let failures = std::sync::atomic::AtomicUsize::new(0);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let threads = worker_count().min(entries.len().max(1));
+
+    {
+        // Each slot is written by exactly one worker, so hand out disjoint
+        // &mut slices rather than locking around the output.
+        let mut slots: Vec<&mut String> = lines.iter_mut().collect();
+        let slots = std::sync::Mutex::new(&mut slots);
+        let (archive_ref, entries_ref) = (&a, &entries);
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(e) = entries_ref.get(i) else { break };
+                    let hash = match e.key {
+                        scs_tool::archive::Key::Hash(h) => h,
+                        scs_tool::archive::Key::Index(n) => n as u64,
+                    };
+                    let kind = if e.is_dir { "d" } else { "f" };
+                    let name = e.name.clone().unwrap_or_default();
+                    let line = match archive_ref.read(e.key) {
+                        Ok(data) => format!(
+                            "{hash:016x}	{kind}	{}	{:016x}	{name}",
+                            data.len(),
+                            scs_tool::cityhash::cityhash64(&data)
+                        ),
+                        Err(err) => {
+                            failures.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            format!("{hash:016x}	{kind}	ERROR	{err}	{name}")
+                        }
+                    };
+                    *slots.lock().expect("slot mutex")[i] = line;
+                });
             }
+        });
+    }
+
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+    for line in &lines {
+        if writeln!(out, "{line}").is_err() {
+            return ExitCode::FAILURE;
         }
     }
+    let failures = failures.into_inner();
     if failures > 0 {
         eprintln!("{failures} entries failed to read");
     }
@@ -334,14 +367,6 @@ struct ExtractOptions {
     raw_sii: bool,
 }
 
-fn write_out(root: &std::path::Path, rel: &str, data: &[u8]) -> std::io::Result<()> {
-    let dest = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
-    if let Some(parent) = dest.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(dest, data)
-}
-
 fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> ExitCode {
     let mut a = match open(archive) {
         Ok(a) => a,
@@ -357,13 +382,109 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
     let root = std::path::Path::new(out_dir.unwrap_or(&default_dir)).to_path_buf();
 
     a.build_tree();
-    let (mut ok, mut errors, mut orphans, mut dds, mut decoded) = (0usize, 0usize, 0usize, 0usize, 0usize);
-    let mut total = 0usize;
+    let entries: Vec<_> = a.entries().into_iter().filter(|e| !e.is_dir).collect();
 
-    for e in a.entries() {
-        if e.is_dir {
-            continue;
+    // Decompression dominates and reads are positional, so the work splits
+    // across threads sharing one open archive.  Each worker keeps its own
+    // counters and merges once, so the only contention is the work queue.
+    let threads = worker_count().min(entries.len().max(1));
+    let stats = std::sync::Mutex::new(Stats::default());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (archive_ref, root_ref, opts_ref, entries_ref) = (&a, root.as_path(), &opts, &entries);
+
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut local = Stats::default();
+                let mut made = std::collections::HashSet::new();
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(e) = entries_ref.get(i) else { break };
+                    extract_one(archive_ref, e, root_ref, opts_ref, &mut local, &mut made);
+                }
+                stats.lock().expect("stats mutex").merge(&local);
+            });
         }
+    });
+
+    let s = stats.into_inner().expect("stats mutex");
+    println!("extracted {} files ({} bytes) to {}", s.ok, s.total, root.display());
+    if s.dds > 0 {
+        println!("  ({} textures reconstructed as .dds)", s.dds);
+    }
+    if s.decoded > 0 {
+        println!("  ({} encoded SII files decoded to text)", s.decoded);
+    }
+    if s.orphans > 0 {
+        println!("  ({} unnamed orphans under _orphans/)", s.orphans);
+    }
+    if s.errors > 0 {
+        println!("  ({} errors)", s.errors);
+    }
+    ExitCode::SUCCESS
+}
+
+/// How many worker threads to extract with.
+fn worker_count() -> usize {
+    std::env::var("SCS_TOOL_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|n| *n > 0)
+        .unwrap_or_else(|| {
+            std::thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+        })
+}
+
+#[derive(Default)]
+struct Stats {
+    ok: usize,
+    errors: usize,
+    orphans: usize,
+    dds: usize,
+    decoded: usize,
+    total: usize,
+}
+
+impl Stats {
+    fn merge(&mut self, other: &Stats) {
+        self.ok += other.ok;
+        self.errors += other.errors;
+        self.orphans += other.orphans;
+        self.dds += other.dds;
+        self.decoded += other.decoded;
+        self.total += other.total;
+    }
+}
+
+/// Write one file, remembering which parent directories already exist so a
+/// deep tree does not re-issue `create_dir_all` for every file in it.
+fn write_cached(
+    root: &std::path::Path,
+    rel: &str,
+    data: &[u8],
+    made: &mut std::collections::HashSet<std::path::PathBuf>,
+) -> std::io::Result<()> {
+    let dest = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(parent) = dest.parent() {
+        if !made.contains(parent) {
+            std::fs::create_dir_all(parent)?;
+            made.insert(parent.to_path_buf());
+        }
+    }
+    std::fs::write(dest, data)
+}
+
+fn extract_one(
+    a: &scs_tool::Archive,
+    e: &scs_tool::archive::EntryInfo,
+    root: &std::path::Path,
+    opts: &ExtractOptions,
+    stats: &mut Stats,
+    made: &mut std::collections::HashSet<std::path::PathBuf>,
+) {
+    {
         let hash = match e.key {
             scs_tool::archive::Key::Hash(h) => h,
             scs_tool::archive::Key::Index(i) => i as u64,
@@ -372,8 +493,8 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
             Ok(d) => d,
             Err(err) => {
                 eprintln!("ERROR {hash:016x}: {err}");
-                errors += 1;
-                continue;
+                stats.errors += 1;
+                return;
             }
         };
 
@@ -383,7 +504,7 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
             match sii::decode(&data, false) {
                 Ok(d) => {
                     data = d;
-                    decoded += 1;
+                    stats.decoded += 1;
                 }
                 Err(err) => eprintln!(
                     "WARN  {}: {err}",
@@ -401,17 +522,17 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
                         let dds_bytes =
                             scs_tool::tobj::write_dds(&meta, &scs_tool::tobj::untile(&data, &meta));
                         let sidecar = scs_tool::tobj::write_tobj(&meta, &format!("/{dds_rel}"));
-                        if let Err(err) = write_out(&root, &dds_rel, &dds_bytes)
-                            .and_then(|()| write_out(&root, &rel, &sidecar))
+                        if let Err(err) = write_cached(root, &dds_rel, &dds_bytes, made)
+                            .and_then(|()| write_cached(root, &rel, &sidecar, made))
                         {
                             eprintln!("ERROR {rel}: {err}");
-                            errors += 1;
-                            continue;
+                            stats.errors += 1;
+                            return;
                         }
-                        ok += 1;
-                        dds += 1;
-                        total += dds_bytes.len() + sidecar.len();
-                        continue;
+                        stats.ok += 1;
+                        stats.dds += 1;
+                        stats.total += dds_bytes.len() + sidecar.len();
+                        return;
                     }
                 }
             }
@@ -420,33 +541,18 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
         let rel = match &e.name {
             Some(n) => n.clone(),
             None => {
-                orphans += 1;
+                stats.orphans += 1;
                 format!("_orphans/{hash:016x}{}", sniff_ext(&data))
             }
         };
-        if let Err(err) = write_out(&root, &rel, &data) {
+        if let Err(err) = write_cached(root, &rel, &data, made) {
             eprintln!("ERROR {rel}: {err}");
-            errors += 1;
-            continue;
+            stats.errors += 1;
+            return;
         }
-        ok += 1;
-        total += data.len();
+        stats.ok += 1;
+        stats.total += data.len();
     }
-
-    println!("extracted {ok} files ({total} bytes) to {}", root.display());
-    if dds > 0 {
-        println!("  ({dds} textures reconstructed as .dds)");
-    }
-    if decoded > 0 {
-        println!("  ({decoded} encoded SII files decoded to text)");
-    }
-    if orphans > 0 {
-        println!("  ({orphans} unnamed orphans under _orphans/)");
-    }
-    if errors > 0 {
-        println!("  ({errors} errors)");
-    }
-    ExitCode::SUCCESS
 }
 
 fn cmd_create(archive: &str, src: &str, compress: bool) -> ExitCode {

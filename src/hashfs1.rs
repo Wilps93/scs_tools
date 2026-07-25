@@ -152,18 +152,20 @@ impl HashFsV1 {
         Ok(fs)
     }
 
-    pub fn read_entry(&mut self, hash: u64) -> Result<Vec<u8>, Error> {
+    pub fn read_entry(&self, hash: u64) -> Result<Vec<u8>, Error> {
         let (offset, zsize, size, compressed) = match self.entries.get(&hash) {
             Some(e) => (e.offset, e.zsize, e.size, e.is_compressed),
             None => return Err(Error::NotFound(format!("{hash:#018x}"))),
         };
-        self.file.seek(SeekFrom::Start(offset))?;
         let mut raw = vec![0u8; zsize as usize];
-        self.file.read_exact(&mut raw).map_err(|_| Error::ShortRead {
-            at: offset,
-            got: 0,
-            want: zsize as usize,
-        })?;
+        let got = crate::hashfs2::read_at(&self.file, &mut raw, offset)?;
+        if got != raw.len() {
+            return Err(Error::ShortRead {
+                at: offset,
+                got,
+                want: zsize as usize,
+            });
+        }
         if !compressed {
             return Ok(raw);
         }
@@ -182,7 +184,7 @@ impl HashFsV1 {
         Ok(out)
     }
 
-    pub fn read_path(&mut self, path: &str) -> Result<Vec<u8>, Error> {
+    pub fn read_path(&self, path: &str) -> Result<Vec<u8>, Error> {
         let hash = cityhash64(path.as_bytes());
         if !self.entries.contains_key(&hash) {
             return Err(Error::NotFound(path.to_string()));

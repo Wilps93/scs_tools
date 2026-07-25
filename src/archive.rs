@@ -186,7 +186,7 @@ impl Archive {
         }
     }
 
-    pub fn read(&mut self, key: Key) -> Result<Vec<u8>, Error> {
+    pub fn read(&self, key: Key) -> Result<Vec<u8>, Error> {
         Ok(match (self, key) {
             (Archive::V2(a), Key::Hash(h)) => a.read_entry(h)?,
             (Archive::V1(a), Key::Hash(h)) => a.read_entry(h)?,
@@ -195,7 +195,7 @@ impl Archive {
         })
     }
 
-    pub fn read_path(&mut self, path: &str) -> Result<Vec<u8>, Error> {
+    pub fn read_path(&self, path: &str) -> Result<Vec<u8>, Error> {
         Ok(match self {
             Archive::V2(a) => a.read_path(path)?,
             Archive::V1(a) => a.read_path(path)?,

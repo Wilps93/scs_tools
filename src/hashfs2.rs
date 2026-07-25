@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+
 use std::path::{Path, PathBuf};
 
 use crate::cityhash::cityhash64;
@@ -275,10 +276,9 @@ impl HashFsV2 {
         })
     }
 
-    fn read_index(&mut self, offset: u64, comp_size: u32, expected: usize) -> Result<Vec<u8>, Error> {
-        self.file.seek(SeekFrom::Start(offset))?;
+    fn read_index(&self, offset: u64, comp_size: u32, expected: usize) -> Result<Vec<u8>, Error> {
         let mut raw = vec![0u8; comp_size as usize];
-        let got = read_full(&mut self.file, &mut raw)?;
+        let got = read_at(&self.file, &mut raw, offset)?;
         if got != raw.len() {
             return Err(Error::ShortRead {
                 at: offset,
@@ -400,15 +400,14 @@ impl HashFsV2 {
     /// Both size fields are 24-bit and wrap for payloads over 16 MiB. The
     /// GDeflate tile stream is self-describing, so recover the true compressed
     /// size from its header and tile-offset table.
-    fn gdeflate_true_zsize(&mut self, entry_offset: u64, stored: u32) -> Result<u32, Error> {
-        self.file.seek(SeekFrom::Start(entry_offset))?;
+    fn gdeflate_true_zsize(&self, entry_offset: u64, stored: u32) -> Result<u32, Error> {
         let mut head = [0u8; 8];
-        if read_full(&mut self.file, &mut head)? < 8 || head[0] != 0x04 || head[1] != 0xFB {
+        if read_at(&self.file, &mut head, entry_offset)? < 8 || head[0] != 0x04 || head[1] != 0xFB {
             return Ok(stored); // not a tile stream; trust the field
         }
         let num_tiles = u16::from_le_bytes(head[2..4].try_into().expect("2 bytes")) as usize;
         let mut table = vec![0u8; num_tiles * 4];
-        if read_full(&mut self.file, &mut table)? < table.len() {
+        if read_at(&self.file, &mut table, entry_offset + 8)? < table.len() {
             return Ok(stored);
         }
         let word = |i: usize| {
@@ -429,7 +428,7 @@ impl HashFsV2 {
     }
 
     /// Decompressed bytes of an entry's data payload.
-    pub fn read_entry(&mut self, hash: u64) -> Result<Vec<u8>, Error> {
+    pub fn read_entry(&self, hash: u64) -> Result<Vec<u8>, Error> {
         let entry = match self.entries.get(&hash) {
             Some(e) => (e.zsize, e.compression, e.offset, e.size, e.hash),
             None => return Err(Error::NotFound(format!("{hash:#018x}"))),
@@ -444,9 +443,8 @@ impl HashFsV2 {
             zsize
         } as usize;
 
-        self.file.seek(SeekFrom::Start(offset))?;
         let mut raw = vec![0u8; read_size];
-        let got = read_full(&mut self.file, &mut raw)?;
+        let got = read_at(&self.file, &mut raw, offset)?;
         if got != read_size {
             return Err(Error::ShortRead {
                 at: offset,
@@ -482,7 +480,7 @@ impl HashFsV2 {
     }
 
     /// Read a file by its archive path.
-    pub fn read_path(&mut self, path: &str) -> Result<Vec<u8>, Error> {
+    pub fn read_path(&self, path: &str) -> Result<Vec<u8>, Error> {
         let hash = cityhash64(path.as_bytes());
         if !self.entries.contains_key(&hash) {
             return Err(Error::NotFound(path.to_string()));
@@ -607,14 +605,24 @@ fn enqueue_dir(
     }
 }
 
-/// Read until the buffer is full or the file ends; returns how much was read.
-fn read_full(file: &mut File, buf: &mut [u8]) -> std::io::Result<usize> {
+/// Read at an absolute offset without touching a shared seek cursor, so that
+/// reads take `&File` and any number of threads can share one open archive.
+pub(crate) fn read_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+    #[cfg(unix)]
+    use std::os::unix::fs::FileExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileExt;
+
     let mut total = 0;
     while total < buf.len() {
-        match file.read(&mut buf[total..])? {
-            0 => break,
-            n => total += n,
+        #[cfg(unix)]
+        let n = file.read_at(&mut buf[total..], offset + total as u64)?;
+        #[cfg(windows)]
+        let n = file.seek_read(&mut buf[total..], offset + total as u64)?;
+        if n == 0 {
+            break;
         }
+        total += n;
     }
     Ok(total)
 }

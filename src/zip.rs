@@ -163,7 +163,7 @@ impl ZipArchive {
         })
     }
 
-    pub fn read_index(&mut self, index: usize) -> Result<Vec<u8>, Error> {
+    pub fn read_index(&self, index: usize) -> Result<Vec<u8>, Error> {
         let m = self
             .members
             .get(index)
@@ -172,22 +172,23 @@ impl ZipArchive {
         if m.is_dir {
             return Ok(Vec::new());
         }
-        // The local header repeats the name and extra fields, and its lengths
-        // are the authoritative ones for locating the data.
-        self.file.seek(SeekFrom::Start(m.local_offset as u64))?;
+        // The local header repeats the lengths, and its are the ones that
+        // locate the data.
         let mut local = [0u8; 30];
-        self.file.read_exact(&mut local)?;
+        crate::hashfs2::read_at(&self.file, &mut local, m.local_offset as u64)?;
         if u32_at(&local, 0) != LOCAL_SIG {
             return Err(Error::Corrupt(format!(
                 "member {:?} has no local header",
                 m.name
             )));
         }
-        let skip = u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64;
-        self.file.seek(SeekFrom::Current(skip as i64))?;
+        let data_at = m.local_offset as u64
+            + 30
+            + u16_at(&local, 26) as u64
+            + u16_at(&local, 28) as u64;
 
         let mut raw = vec![0u8; m.compressed_size as usize];
-        self.file.read_exact(&mut raw)?;
+        crate::hashfs2::read_at(&self.file, &mut raw, data_at)?;
 
         let out = match m.method {
             METHOD_STORE => raw,
@@ -211,7 +212,7 @@ impl ZipArchive {
         Ok(out)
     }
 
-    pub fn read_path(&mut self, path: &str) -> Result<Vec<u8>, Error> {
+    pub fn read_path(&self, path: &str) -> Result<Vec<u8>, Error> {
         let index = *self
             .by_name
             .get(path)

@@ -39,6 +39,26 @@ scs_tool extract-sii  <game_dir> [out] # every SII unit from every archive
 scs_tool analyze-sii  <corpus_dir>     # structural census of that corpus
 ```
 
+### Performance
+
+Reads are positional (`pread`/`seek_read`), so one open archive is shared
+across threads with no seek cursor to contend over, and `extract` and `digest`
+scale across cores. `digest` prints in hash order regardless of thread count,
+so its output is reproducible and diffable.
+
+Measured on 12 cores against a retail installation:
+
+| Workload | 1 thread | 12 threads |
+|----------|---------:|-----------:|
+| `digest def.scs` (66,928 entries) | 2.19 s | **0.72 s** |
+| `digest dlc_greece.scs` (10,461 entries, textures) | 6.19 s | **0.96 s** |
+| `digest dlc_lines.scs` (2,351 GDeflate textures) | 7.97 s | **1.09 s** |
+| `extract dlc_bobcat.scs` (2,278 files) | 2.46 s | **1.03 s** |
+
+`SCS_TOOL_THREADS=n` pins the worker count; the default is
+`available_parallelism()`. Single-threaded output is byte-identical to
+parallel output — the integration tests assert it.
+
 Extraction is **byte-exact** for every payload kind:
 
 * `store` (0x00) and `zlib` (0x10) — definitions, models, prefabs, `.sii`, …

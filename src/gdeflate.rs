@@ -107,6 +107,28 @@ struct Table {
     mask: u64,
 }
 
+impl Table {
+    fn new() -> Self {
+        Table {
+            entries: Vec::new(),
+            mask: 0,
+        }
+    }
+}
+
+/// The fixed Huffman codes of RFC 1951 §3.2.6, built once per process.
+fn static_tables() -> &'static (Table, Table) {
+    static TABLES: std::sync::OnceLock<(Table, Table)> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| {
+        let mut litlen = [0u8; 288];
+        litlen[..144].fill(8);
+        litlen[144..256].fill(9);
+        litlen[256..280].fill(7);
+        litlen[280..].fill(8);
+        (build_table(&litlen), build_table(&[5u8; 32]))
+    })
+}
+
 fn reverse_bits(mut value: u32, count: u32) -> u32 {
     let mut r = 0;
     for _ in 0..count {
@@ -119,21 +141,30 @@ fn reverse_bits(mut value: u32, count: u32) -> u32 {
 /// Build a decode table from canonical code lengths. Indexed by the low
 /// `max_len` bits of the bit buffer, first-read bit in the LSB.
 fn build_table(lengths: &[u8]) -> Table {
+    let mut table = Table::new();
+    build_table_into(lengths, &mut table);
+    table
+}
+
+/// The same, reusing `table`'s allocation. A page can hold many dynamic
+/// blocks, and rebuilding is common enough that the allocation shows up.
+fn build_table_into(lengths: &[u8], table: &mut Table) {
     let max_len = lengths.iter().copied().max().unwrap_or(0) as u32;
     if max_len == 0 {
-        return Table {
-            entries: vec![TableEntry::default(); 1],
-            mask: 0,
-        };
+        table.entries.clear();
+        table.entries.push(TableEntry::default());
+        table.mask = 0;
+        return;
     }
-    let mut bl_count = vec![0u32; max_len as usize + 1];
+    // Code lengths are at most 15 bits in DEFLATE, so these are small.
+    let mut bl_count = [0u32; 16];
     for &l in lengths {
         if l != 0 {
             bl_count[l as usize] += 1;
         }
     }
     // Canonical first code for each length, MSB-first.
-    let mut next_code = vec![0u32; max_len as usize + 2];
+    let mut next_code = [0u32; 17];
     let mut code = 0u32;
     for bits in 1..=max_len as usize {
         code = (code + bl_count[bits - 1]) << 1;
@@ -141,7 +172,10 @@ fn build_table(lengths: &[u8]) -> Table {
     }
 
     let size = 1usize << max_len;
-    let mut entries = vec![TableEntry::default(); size];
+    table.entries.clear();
+    table.entries.resize(size, TableEntry::default());
+    table.mask = (1u64 << max_len) - 1;
+    let entries = &mut table.entries;
     for (sym, &l) in lengths.iter().enumerate() {
         if l == 0 {
             continue;
@@ -159,10 +193,6 @@ fn build_table(lengths: &[u8]) -> Table {
             entries[idx] = fill;
             idx += step;
         }
-    }
-    Table {
-        entries,
-        mask: (1u64 << max_len) - 1,
     }
 }
 
@@ -298,6 +328,13 @@ pub fn decompress_page(
         l.bitsleft[n] = BITS_PER_PACKET as i32;
     }
 
+    // Reused across the blocks of this page: a dynamic block rebuilds them,
+    // a fixed block borrows the process-wide pair instead.
+    let mut dyn_litlen = Table::new();
+    let mut dyn_offset = Table::new();
+    let mut pre_table = Table::new();
+    let mut lens: Vec<u8> = Vec::with_capacity(320);
+
     loop {
         l.idx = 0;
         // Block header comes from lane 0, with no advance between reads.
@@ -306,7 +343,7 @@ pub fn decompress_page(
         let block_type = (header >> 1) & 3;
         l.refill()?;
 
-        let (litlen_table, offset_table): (Table, Table) = match block_type {
+        let dynamic = match block_type {
             2 => {
                 let counts = l.take(14);
                 let num_litlen = (counts & 31) as usize + 257;
@@ -319,11 +356,11 @@ pub fn decompress_page(
                     precode_lens[PRECODE_PERM[i]] = l.take(3) as u8;
                     l.advance()?;
                 }
-                let pre_table = build_table(&precode_lens);
+                build_table_into(&precode_lens, &mut pre_table);
 
                 l.idx = 0;
                 let total = num_litlen + num_offset;
-                let mut lens: Vec<u8> = Vec::with_capacity(total);
+                lens.clear();
                 while lens.len() < total {
                     let sym = l.decode(&pre_table);
                     match sym {
@@ -331,24 +368,23 @@ pub fn decompress_page(
                         16 => {
                             let rep = 3 + l.take(2) as usize;
                             let last = *lens.last().ok_or(Error::BadCodeLengths)?;
-                            lens.extend(std::iter::repeat(last).take(rep));
+                            lens.resize(lens.len() + rep, last);
                         }
                         17 => {
                             let rep = 3 + l.take(3) as usize;
-                            lens.extend(std::iter::repeat(0).take(rep));
+                            lens.resize(lens.len() + rep, 0);
                         }
                         _ => {
                             let rep = 11 + l.take(7) as usize;
-                            lens.extend(std::iter::repeat(0).take(rep));
+                            lens.resize(lens.len() + rep, 0);
                         }
                     }
                     l.advance()?;
                 }
                 lens.truncate(total);
-                (
-                    build_table(&lens[..num_litlen]),
-                    build_table(&lens[num_litlen..]),
-                )
+                build_table_into(&lens[..num_litlen], &mut dyn_litlen);
+                build_table_into(&lens[num_litlen..], &mut dyn_offset);
+                true
             }
             0 => {
                 // Stored block: length, then that many literal bytes, one per
@@ -367,24 +403,22 @@ pub fn decompress_page(
                 }
                 continue;
             }
-            1 => {
-                // Fixed Huffman codes (RFC 1951 §3.2.6). Small enough that
-                // rebuilding them per block is not worth caching.
-                let mut ll = [0u8; 288];
-                ll[..144].fill(8);
-                ll[144..256].fill(9);
-                ll[256..280].fill(7);
-                ll[280..].fill(8);
-                (build_table(&ll), build_table(&[5u8; 32]))
-            }
+            1 => false, // fixed Huffman codes; see static_tables()
             _ => return Err(Error::ReservedBlockType),
+        };
+
+        let (litlen_table, offset_table) = if dynamic {
+            (&dyn_litlen, &dyn_offset)
+        } else {
+            let (a, b) = static_tables();
+            (a, b)
         };
 
         // Main interleaved decode loop.
         l.idx = 0;
         loop {
             if !l.pending[l.idx] {
-                let sym = l.decode(&litlen_table);
+                let sym = l.decode(litlen_table);
                 if sym < 256 {
                     if out_pos >= out_limit {
                         return Err(Error::OutputOverflow("literal"));
@@ -413,7 +447,7 @@ pub fn decompress_page(
                 }
                 l.advance()?;
             } else {
-                let osym = l.decode(&offset_table) as usize;
+                let osym = l.decode(offset_table) as usize;
                 if osym >= OFFSET_BASE.len() {
                     return Err(Error::ReservedBlockType);
                 }
@@ -436,7 +470,7 @@ pub fn decompress_page(
         // reset to lane 0: the pending copies belong to the lanes as they are.
         for _ in 0..NUM_STREAMS {
             if l.pending[l.idx] {
-                let osym = l.decode(&offset_table) as usize;
+                let osym = l.decode(offset_table) as usize;
                 if osym >= OFFSET_BASE.len() {
                     return Err(Error::ReservedBlockType);
                 }
