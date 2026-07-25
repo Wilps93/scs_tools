@@ -3,8 +3,16 @@ name = "scs_tool"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.74"
-description = "Reader and extractor for SCS Software .scs archives and SII unit files"
+description = """
+Read, unpack and pack SCS Software .scs archives (Euro Truck Simulator 2, \
+American Truck Simulator), reconstruct their textures as .dds, and decode SII \
+unit files in every encoding the games use."""
 license = "MIT"
+repository = "https://github.com/Wilps93/scs_tools"
+readme = "README.md"
+keywords = ["ets2", "scs", "hashfs", "sii", "gdeflate"]
+categories = ["filesystem", "parser-implementations", "compression"]
+exclude = ["/vendor", "/.cargo"]
 
 [dependencies]
 # Kept deliberately small: AES and zlib are the only things worth not writing

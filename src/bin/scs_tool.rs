@@ -1,14 +1,11 @@
 //! Command line front end.
-//!
-//! Archives and SII unit files.  The extract/create commands and the save
-//! analysis are still Python only while the port finishes.
 
 use std::process::ExitCode;
 
 use scs_tool::sii;
 
 const USAGE: &str = "\
-scs_tool -- SCS archive and SII unit file tool (Rust port, in progress)
+scs_tool -- read, unpack and pack SCS .scs archives and SII unit files
 
 Commands
   sii <file.sii> [out.sii]   Decode a SII file (text / 3nK / ScsC / BSII) to
@@ -33,9 +30,12 @@ Commands
                              [--include-orphans]
   analyze-sii <corpus_dir>   Structural census of an extracted SII corpus.
   digest <archive.scs>       For every entry: hash, size, CityHash64 of the
-                             decompressed payload, name.  Exercises the whole
-                             read path and is what the conformance check
-                             compares between implementations.
+                             decompressed payload, name.  Reads everything, so
+                             it doubles as an integrity check, and the output is
+                             stable enough to diff between game versions.
+
+SCS_TOOL_THREADS=n caps the worker threads used by extract, create and digest.
+Output never depends on the thread count.
 ";
 
 fn main() -> ExitCode {

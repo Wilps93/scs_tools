@@ -178,9 +178,10 @@ SCS_GAME_DIR=/path/to/game cargo test --release
 
 | Suite | What it needs | Covers |
 |-------|---------------|--------|
-| unit tests (48) | nothing | formats, tables, encodings, edge cases |
+| unit tests (49) | nothing | formats, tables, encodings, edge cases |
 | [`synthetic_archives.rs`](tests/synthetic_archives.rs) (4) | nothing | HashFS v1 and ZIP, built from the spec |
 | [`real_archives.rs`](tests/real_archives.rs) (7) | a game install, and a profile if present | HashFS v2 at scale, CityHash, GDeflate, tobj, and `ScsC` saves |
+| doc example + [`readme_example.rs`](tests/readme_example.rs) | nothing | the code in this file still compiles |
 
 `SCS_PROFILE_DIR` points the save tests at a profile directory; they default to
 `Documents/Euro Truck Simulator 2` and skip if it is absent.
