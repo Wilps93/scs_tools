@@ -27,6 +27,11 @@ Commands
                              [--nocompress]
   save <game.sii>            Summarise a save game's delivery log.
                              [--game DIR] [--json] [--deliveries]
+  extract-sii <game_dir> [out]
+                             Pull every SII unit out of every archive into one
+                             merged tree, decoding as it goes.  [--sui]
+                             [--include-orphans]
+  analyze-sii <corpus_dir>   Structural census of an extracted SII corpus.
   digest <archive.scs>       For every entry: hash, size, CityHash64 of the
                              decompressed payload, name.  Exercises the whole
                              read path and is what the conformance check
@@ -49,6 +54,21 @@ fn main() -> ExitCode {
         ["list", archive] => cmd_list(archive),
         ["cat", archive, path] => cmd_cat(archive, path),
         ["digest", archive] => cmd_digest(archive),
+        ["extract-sii", rest @ ..] if !rest.is_empty() => {
+            let want_sui = rest.contains(&"--sui");
+            let orphans = rest.contains(&"--include-orphans");
+            let positional: Vec<&str> =
+                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            match positional.as_slice() {
+                [game] => cmd_extract_sii(game, None, want_sui, orphans),
+                [game, out] => cmd_extract_sii(game, Some(out), want_sui, orphans),
+                _ => {
+                    eprintln!("error: extract-sii takes a game directory and an optional output directory");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        ["analyze-sii", corpus] => cmd_analyze_sii(corpus),
         ["create", rest @ ..] if !rest.is_empty() => {
             let compress = !rest.contains(&"--nocompress");
             let positional: Vec<&str> =
@@ -492,6 +512,84 @@ fn cmd_save(file: &str, game: Option<&str>, json: bool, list: bool) -> ExitCode 
         println!("{}", scs_tool::ets2::to_json(&stats));
     } else {
         print!("{}", scs_tool::ets2::format_report(&stats));
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_extract_sii(game: &str, out: Option<&str>, want_sui: bool, orphans: bool) -> ExitCode {
+    let game_dir = std::path::Path::new(game);
+    let default_out = game_dir.join("_all_sii");
+    let out_dir = out
+        .map(std::path::PathBuf::from)
+        .unwrap_or(default_out);
+    let list = scs_tool::corpus::archives(game_dir);
+    if list.is_empty() {
+        eprintln!("error: no .scs archives in {game}");
+        return ExitCode::FAILURE;
+    }
+    eprintln!("game dir : {game}");
+    eprintln!("out dir  : {}", out_dir.display());
+    eprintln!("archives : {}\n", list.len());
+
+    let total = list.len();
+    let mut done = 0usize;
+    let summary = scs_tool::corpus::extract_sii(
+        game_dir,
+        &out_dir,
+        want_sui,
+        orphans,
+        |name, named, orphan| {
+            done += 1;
+            eprintln!("[{done:3}/{total}] {name:32} sii={named:6} orphan-sii={orphan}");
+        },
+    );
+
+    println!("\n=== done ===");
+    println!("named .sii     : {}", summary.named);
+    println!("orphan .sii    : {}", summary.orphans);
+    for (fmt, n) in &summary.decoded {
+        let failed = summary.failed.get(fmt).copied().unwrap_or(0);
+        let note = if failed > 0 {
+            format!("  ({failed} failed)")
+        } else {
+            String::new()
+        };
+        println!("{:<15}: {n}{note}", format!("{fmt} decoded"));
+    }
+    println!("unique paths   : {}", summary.unique_paths);
+    println!("total bytes    : {}", summary.bytes);
+    println!("output         : {}", out_dir.display());
+    ExitCode::SUCCESS
+}
+
+fn cmd_analyze_sii(corpus: &str) -> ExitCode {
+    let path = std::path::Path::new(corpus);
+    if !path.is_dir() {
+        eprintln!("error: corpus dir not found: {corpus}");
+        return ExitCode::FAILURE;
+    }
+    eprintln!("corpus : {corpus}\nanalyzing...");
+    let a = scs_tool::corpus::analyse(path);
+    println!(
+        "\nfiles={} units={} attrs={} classes={} includes={}",
+        a.files,
+        a.units,
+        a.attrs,
+        a.classes.len(),
+        a.includes
+    );
+    if !a.decoded.is_empty() {
+        let parts: Vec<String> = a.decoded.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        println!("decoded on read: {}", parts.join("  "));
+    }
+    if a.parse_errors > 0 {
+        println!("parse errors   : {}", a.parse_errors);
+    }
+    let mut top: Vec<(&String, usize)> = a.classes.iter().map(|(k, v)| (k, v.count)).collect();
+    top.sort_by(|x, y| y.1.cmp(&x.1).then_with(|| x.0.cmp(y.0)));
+    println!("top unit classes:");
+    for (cls, n) in top.iter().take(25) {
+        println!("  {n:8}  {cls}");
     }
     ExitCode::SUCCESS
 }

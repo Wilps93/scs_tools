@@ -10,6 +10,7 @@
 
 pub mod archive;
 pub mod cityhash;
+pub mod corpus;
 pub mod ets2;
 pub mod gdeflate;
 pub mod hashfs1;
