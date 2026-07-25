@@ -117,6 +117,12 @@ archives, so the trailer-body-type, cargo-group and ADR breakdowns reflect
 **that installation's DLC** rather than a table baked into this tool — 484
 cargo definitions on the machine this was developed against.
 
+The `params` slot numbers this depends on are community reverse engineering
+rather than documented format. They have now been checked against real saves:
+across 130 deliveries the revenue and distance slots produce 18–43 currency per
+km, and the tests assert that relationship holds rather than merely that the
+fields parse.
+
 ## Correctness
 
 This implementation was validated against ground truth, not just "it runs".
@@ -141,6 +147,13 @@ This implementation was validated against ground truth, not just "it runs".
   mis-handles the ±1e7 decimal/hex boundary).
 * **3nK** — verified on the real `base_cfg` file, and against a byte-at-a-time
   reference for every seed.
+* **ScsC / BSII on real saves** — 53 encrypted save files from a profile
+  directory decrypt, inflate and serialise to valid `SiiNunit`
+  (8.4 MB → 114 MB of text). These formats appear nowhere in a retail
+  installation, so this is the only ground truth there is for them.
+* **The whole installation** — every archive read end to end: **716,047
+  entries across 115 archives, 40.4 GB, zero errors**, in about three minutes.
+  Each payload is decompressed and its size checked against the index.
 * **HashFS v1 / ZIP** — neither appears in a modern installation, so
   [`tests/synthetic_archives.rs`](tests/synthetic_archives.rs) builds both by
   hand from the specification (not with this crate's writer, which could share
@@ -161,7 +174,10 @@ SCS_GAME_DIR=/path/to/game cargo test --release
 |-------|---------------|--------|
 | unit tests (48) | nothing | formats, tables, encodings, edge cases |
 | [`synthetic_archives.rs`](tests/synthetic_archives.rs) (4) | nothing | HashFS v1 and ZIP, built from the spec |
-| [`real_archives.rs`](tests/real_archives.rs) (5) | a game install | HashFS v2 at scale, CityHash, GDeflate, tobj |
+| [`real_archives.rs`](tests/real_archives.rs) (7) | a game install, and a profile if present | HashFS v2 at scale, CityHash, GDeflate, tobj, and `ScsC` saves |
+
+`SCS_PROFILE_DIR` points the save tests at a profile directory; they default to
+`Documents/Euro Truck Simulator 2` and skip if it is absent.
 
 [`tests/real_archives.rs`](tests/real_archives.rs) exercises the library
 against a real installation: it indexes every archive, reads payloads from the
@@ -177,14 +193,13 @@ so a checkout without the game still gets a green `cargo test`.
 * Packing writes HashFS v2 with zlib or store. Textures are packed as ordinary
   files — the combined tobj+texel object needs a GDeflate *encoder*, which this
   does not have — so include the `.dds` files themselves.
-* The `BSII` and `ScsC` code paths have never run against a file the game wrote:
-  a sweep of a full retail install found 165,559 text SII units, exactly one
-  `3nK` file and **zero** `BSII` or `ScsC`. Those live in save games and some
-  mods. Unknown value types raise with the offset and type id rather than
-  guessing.
-* The delivery-log field positions in [`src/ets2.rs`](src/ets2.rs) are community
-  reverse engineering, not documented format, and are the least certain thing
-  here.
+* A retail installation contains no `BSII` or `ScsC` at all — 165,559 text SII
+  units and exactly one `3nK` file. Both live in save games, which is why
+  [`tests/real_archives.rs`](tests/real_archives.rs) looks for a profile
+  directory as well as a game one. Unknown value types raise with the offset
+  and type id rather than guessing.
+* Packing writes zlib or store only, so an archive this tool creates is larger
+  than one the game ships. Both are valid HashFS v2.
 
 ## History
 

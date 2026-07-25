@@ -258,3 +258,146 @@ fn round_trips_a_created_archive() {
     let _ = std::fs::remove_dir_all(&tmp);
     let _ = std::fs::remove_dir_all(dir.join("nonexistent"));
 }
+
+/// The profile directory, if one can be found.
+///
+/// Save games are the only place `ScsC` and `BSII` actually occur — a retail
+/// installation contains neither — so without this the encryption and binary
+/// parsing paths are exercised only by synthetic data.
+fn profile_dir() -> Option<PathBuf> {
+    if let Ok(dir) = std::env::var("SCS_PROFILE_DIR") {
+        let path = PathBuf::from(dir);
+        if path.is_dir() {
+            return Some(path);
+        }
+    }
+    let docs = std::env::var("USERPROFILE")
+        .map(PathBuf::from)
+        .map(|p| p.join("Documents").join("Euro Truck Simulator 2"))
+        .ok()?;
+    docs.is_dir().then_some(docs)
+}
+
+/// Every `.sii` under the profile directory, saves included.
+fn profile_sii_files() -> Vec<PathBuf> {
+    let Some(root) = profile_dir() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "sii") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn decodes_every_save_file() {
+    let files = profile_sii_files();
+    if files.is_empty() {
+        eprintln!("skipped: no ETS2 profile directory found");
+        return;
+    }
+
+    let mut by_format = std::collections::BTreeMap::new();
+    let mut failures = Vec::new();
+    let (mut raw_bytes, mut text_bytes) = (0usize, 0usize);
+
+    for path in &files {
+        let Ok(raw) = std::fs::read(path) else {
+            continue;
+        };
+        let format = sii::detect(&raw);
+        *by_format.entry(format.to_string()).or_insert(0usize) += 1;
+        match sii::decode(&raw, false) {
+            Ok(text) => {
+                if !text.starts_with(b"SiiNunit") {
+                    failures.push(format!(
+                        "{}: decoded to {:?}",
+                        path.display(),
+                        String::from_utf8_lossy(&text[..text.len().min(16)])
+                    ));
+                }
+                raw_bytes += raw.len();
+                text_bytes += text.len();
+            }
+            Err(e) => failures.push(format!("{}: {e}", path.display())),
+        }
+    }
+
+    eprintln!(
+        "{} profile files decoded ({raw_bytes} -> {text_bytes} bytes): {by_format:?}",
+        files.len()
+    );
+    assert!(failures.is_empty(), "failures:\n  {}", failures.join("\n  "));
+    assert!(
+        by_format.contains_key("scsc"),
+        "expected encrypted saves in the profile, saw {by_format:?}"
+    );
+}
+
+#[test]
+fn reads_the_delivery_log_from_a_real_save() {
+    let saves: Vec<PathBuf> = profile_sii_files()
+        .into_iter()
+        .filter(|p| p.file_name().is_some_and(|n| n == "game.sii"))
+        .collect();
+    if saves.is_empty() {
+        eprintln!("skipped: no save games found");
+        return;
+    }
+
+    let mut with_log = 0usize;
+    let mut deliveries = 0usize;
+    for path in &saves {
+        let Ok(raw) = std::fs::read(path) else {
+            continue;
+        };
+        let save = match scs_tool::ets2::load(&raw) {
+            Ok(s) => s,
+            // Not every autosave has finished a job yet.
+            Err(scs_tool::ets2::Error::NoDeliveryLog) => continue,
+            Err(e) => panic!("{}: {e}", path.display()),
+        };
+        with_log += 1;
+        deliveries += save.deliveries.len();
+
+        // The params slots are community reverse engineering, so assert that
+        // what comes out of them is self-consistent rather than just present:
+        // a delivery has a cargo, a truck, and a revenue that scales with
+        // distance the way a paid job must.
+        for d in &save.deliveries {
+            assert!(!d.cargo_id().is_empty(), "cargo in {}", path.display());
+            assert!(!d.brand().is_empty(), "truck brand in {}", path.display());
+            assert!(d.revenue > 0.0, "revenue in {}", path.display());
+            assert!(
+                d.distance_km < 20_000,
+                "{} km is not a plausible delivery in {}",
+                d.distance_km,
+                path.display()
+            );
+            if d.distance_km > 50 {
+                let per_km = d.revenue / d.distance_km as f64;
+                assert!(
+                    (1.0..500.0).contains(&per_km),
+                    "{per_km:.1} per km is out of range in {} -- the revenue and \
+                     distance slots may be wrong",
+                    path.display()
+                );
+            }
+        }
+    }
+    eprintln!("{with_log} saves carried a delivery log, {deliveries} deliveries total");
+    assert!(with_log > 0, "no save held a readable delivery log");
+}
