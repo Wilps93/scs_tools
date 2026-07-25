@@ -1,6 +1,6 @@
 //! Minimal ZIP reader.
 //!
-//! Some `.scs` files are plain zip archives rather than HashFS. Only what that
+//! Some `.scs` files are plain zip archives rather than `HashFS`. Only what that
 //! needs is implemented: the central directory, stored and deflated members.
 //! Encryption, multi-disk archives and Zip64 are reported as errors rather
 //! than guessed at.
@@ -37,16 +37,16 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "{e}"),
-            Error::NotAZip => write!(f, "no end-of-central-directory record found"),
-            Error::UnsupportedMethod(m) => write!(f, "unsupported compression method {m}"),
-            Error::Encrypted(n) => write!(f, "member {n:?} is encrypted"),
-            Error::Zip64 => write!(f, "Zip64 archives are not supported"),
-            Error::MultiDisk => write!(f, "multi-disk archives are not supported"),
-            Error::Corrupt(why) => write!(f, "corrupt zip: {why}"),
-            Error::Inflate(why) => write!(f, "member did not inflate: {why}"),
-            Error::NotFound(n) => write!(f, "not found: {n}"),
-            Error::SizeMismatch { name, got, want } => {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::NotAZip => write!(f, "no end-of-central-directory record found"),
+            Self::UnsupportedMethod(m) => write!(f, "unsupported compression method {m}"),
+            Self::Encrypted(n) => write!(f, "member {n:?} is encrypted"),
+            Self::Zip64 => write!(f, "Zip64 archives are not supported"),
+            Self::MultiDisk => write!(f, "multi-disk archives are not supported"),
+            Self::Corrupt(why) => write!(f, "corrupt zip: {why}"),
+            Self::Inflate(why) => write!(f, "member did not inflate: {why}"),
+            Self::NotFound(n) => write!(f, "not found: {n}"),
+            Self::SizeMismatch { name, got, want } => {
                 write!(f, "member {name:?} inflated to {got}, expected {want}")
             }
         }
@@ -57,7 +57,7 @@ impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
+        Self::Io(e)
     }
 }
 
@@ -113,7 +113,7 @@ impl ZipArchive {
             return Err(Error::Zip64);
         }
 
-        file.seek(SeekFrom::Start(cd_offset as u64))?;
+        file.seek(SeekFrom::Start(u64::from(cd_offset)))?;
         let mut cd = vec![0u8; cd_size];
         file.read_exact(&mut cd)?;
 
@@ -155,7 +155,7 @@ impl ZipArchive {
             at = name_at + name_len + extra_len + comment_len;
         }
 
-        Ok(ZipArchive {
+        Ok(Self {
             path,
             file,
             members,
@@ -175,15 +175,17 @@ impl ZipArchive {
         // The local header repeats the lengths, and its are the ones that
         // locate the data.
         let mut local = [0u8; 30];
-        crate::hashfs2::read_at(&self.file, &mut local, m.local_offset as u64)?;
+        crate::hashfs2::read_at(&self.file, &mut local, u64::from(m.local_offset))?;
         if u32_at(&local, 0) != LOCAL_SIG {
             return Err(Error::Corrupt(format!(
                 "member {:?} has no local header",
                 m.name
             )));
         }
-        let data_at =
-            m.local_offset as u64 + 30 + u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64;
+        let data_at = u64::from(m.local_offset)
+            + 30
+            + u64::from(u16_at(&local, 26))
+            + u64::from(u16_at(&local, 28));
 
         let mut raw = vec![0u8; m.compressed_size as usize];
         crate::hashfs2::read_at(&self.file, &mut raw, data_at)?;
@@ -271,7 +273,7 @@ mod tests {
     fn crc32(data: &[u8]) -> u32 {
         let mut crc = 0xFFFF_FFFFu32;
         for &b in data {
-            crc ^= b as u32;
+            crc ^= u32::from(b);
             for _ in 0..8 {
                 crc = if crc & 1 != 0 {
                     (crc >> 1) ^ 0xEDB8_8320

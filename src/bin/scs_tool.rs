@@ -42,7 +42,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     match refs.as_slice() {
-        [] | ["-h"] | ["--help"] => {
+        [] | ["-h" | "--help"] => {
             print!("{USAGE}");
             ExitCode::from(if refs.is_empty() { 2 } else { 0 })
         }
@@ -79,12 +79,11 @@ fn main() -> ExitCode {
                 .copied()
                 .filter(|a| !a.starts_with("--"))
                 .collect();
-            match positional.as_slice() {
-                [archive, src] => cmd_create(archive, src, compress),
-                _ => {
-                    eprintln!("error: create takes an archive path and a source directory");
-                    ExitCode::from(2)
-                }
+            if let [archive, src] = positional.as_slice() {
+                cmd_create(archive, src, compress)
+            } else {
+                eprintln!("error: create takes an archive path and a source directory");
+                ExitCode::from(2)
             }
         }
         ["save", rest @ ..] if !rest.is_empty() => {
@@ -100,12 +99,11 @@ fn main() -> ExitCode {
                     _ => positional.push(a),
                 }
             }
-            match positional.as_slice() {
-                [file] => cmd_save(file, game, json, list),
-                _ => {
-                    eprintln!("error: save takes one save file");
-                    ExitCode::from(2)
-                }
+            if let [file] = positional.as_slice() {
+                cmd_save(file, game, json, list)
+            } else {
+                eprintln!("error: save takes one save file");
+                ExitCode::from(2)
             }
         }
         ["extract", rest @ ..] if !rest.is_empty() => {
@@ -117,9 +115,9 @@ fn main() -> ExitCode {
                 .filter(|a| !a.starts_with("--"))
                 .collect();
             match positional.as_slice() {
-                [archive] => cmd_extract(archive, None, ExtractOptions { raw_tobj, raw_sii }),
+                [archive] => cmd_extract(archive, None, &ExtractOptions { raw_tobj, raw_sii }),
                 [archive, out] => {
-                    cmd_extract(archive, Some(out), ExtractOptions { raw_tobj, raw_sii })
+                    cmd_extract(archive, Some(out), &ExtractOptions { raw_tobj, raw_sii })
                 }
                 _ => {
                     eprintln!("error: extract takes an archive and an optional output directory");
@@ -161,25 +159,22 @@ fn cmd_sii(path: &str, out: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match out {
-        Some(dest) => {
-            if let Err(e) = std::fs::write(dest, &decoded) {
-                eprintln!("error: {dest}: {e}");
-                return ExitCode::FAILURE;
-            }
-            eprintln!(
-                "{format} -> text: {} -> {} bytes -> {dest}",
-                data.len(),
-                decoded.len()
-            );
+    if let Some(dest) = out {
+        if let Err(e) = std::fs::write(dest, &decoded) {
+            eprintln!("error: {dest}: {e}");
+            return ExitCode::FAILURE;
         }
-        None => {
-            use std::io::Write;
-            let stdout = std::io::stdout();
-            if let Err(e) = stdout.lock().write_all(&decoded) {
-                eprintln!("error: {e}");
-                return ExitCode::FAILURE;
-            }
+        eprintln!(
+            "{format} -> text: {} -> {} bytes -> {dest}",
+            data.len(),
+            decoded.len()
+        );
+    } else {
+        use std::io::Write;
+        let stdout = std::io::stdout();
+        if let Err(e) = stdout.lock().write_all(&decoded) {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
         }
     }
     ExitCode::SUCCESS
@@ -220,7 +215,7 @@ fn cmd_info(archive: &str) -> ExitCode {
     };
     println!("{:<15}: {archive}", "archive");
     if let Ok(m) = std::fs::metadata(archive) {
-        println!("{:<15}: {} bytes", "size", m.len())
+        println!("{:<15}: {} bytes", "size", m.len());
     }
     for (label, value) in a.describe() {
         println!("{label:<15}: {value}");
@@ -378,7 +373,7 @@ struct ExtractOptions {
     raw_sii: bool,
 }
 
-fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> ExitCode {
+fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: &ExtractOptions) -> ExitCode {
     let mut a = match open(archive) {
         Ok(a) => a,
         Err(code) => return code,
@@ -401,7 +396,7 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
     let threads = worker_count().min(entries.len().max(1));
     let stats = std::sync::Mutex::new(Stats::default());
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let (archive_ref, root_ref, opts_ref, entries_ref) = (&a, root.as_path(), &opts, &entries);
+    let (archive_ref, root_ref, opts_ref, entries_ref) = (&a, root.as_path(), opts, &entries);
 
     std::thread::scope(|scope| {
         for _ in 0..threads {
@@ -446,11 +441,7 @@ fn worker_count() -> usize {
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| *n > 0)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(1)
-        })
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 #[derive(Default)]
@@ -464,7 +455,7 @@ struct Stats {
 }
 
 impl Stats {
-    fn merge(&mut self, other: &Stats) {
+    fn merge(&mut self, other: &Self) {
         self.ok += other.ok;
         self.errors += other.errors;
         self.orphans += other.orphans;
@@ -555,12 +546,11 @@ fn extract_one(
             }
         }
 
-        let rel = match &e.name {
-            Some(n) => n.clone(),
-            None => {
-                stats.orphans += 1;
-                format!("_orphans/{hash:016x}{}", sniff_ext(&data))
-            }
+        let rel = if let Some(n) = &e.name {
+            n.clone()
+        } else {
+            stats.orphans += 1;
+            format!("_orphans/{hash:016x}{}", sniff_ext(&data))
         };
         if let Err(err) = write_cached(root, &rel, &data, made) {
             eprintln!("ERROR {rel}: {err}");
@@ -580,7 +570,7 @@ fn cmd_create(archive: &str, src: &str, compress: bool) -> ExitCode {
         compress,
     ) {
         Ok(summary) => {
-            let size = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+            let size = std::fs::metadata(archive).map_or(0, |m| m.len());
             println!(
                 "created {archive}  ({} files, {} entries, {size} bytes) in {:.1}s{}",
                 summary.files,
@@ -642,7 +632,7 @@ fn cmd_save(file: &str, game: Option<&str>, json: bool, list: bool) -> ExitCode 
 fn cmd_extract_sii(game: &str, out: Option<&str>, want_sui: bool, orphans: bool) -> ExitCode {
     let game_dir = std::path::Path::new(game);
     let default_out = game_dir.join("_all_sii");
-    let out_dir = out.map(std::path::PathBuf::from).unwrap_or(default_out);
+    let out_dir = out.map_or(default_out, std::path::PathBuf::from);
     let list = scs_tool::corpus::archives(game_dir);
     if list.is_empty() {
         eprintln!("error: no .scs archives in {game}");

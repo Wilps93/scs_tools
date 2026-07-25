@@ -1,11 +1,11 @@
-//! GDeflate decompressor.
+//! `GDeflate` decompressor.
 //!
-//! GDeflate (NVIDIA / Microsoft DirectStorage) is DEFLATE whose bitstream is
+//! `GDeflate` (NVIDIA / Microsoft `DirectStorage`) is DEFLATE whose bitstream is
 //! split across 32 parallel "lanes" for GPU-friendly SIMD decoding, plus a
 //! deferred-copy scheme: a match's length is decoded on one visit to a lane and
 //! its offset on that lane's *next* visit, 32 symbols later.
 //!
-//! SCS HashFS v2 stores texture (tobj) payloads as a GDeflate **tile stream**:
+//! SCS `HashFS` v2 stores texture (tobj) payloads as a `GDeflate` **tile stream**:
 //!
 //! ```text
 //! TileStream header (8 bytes):
@@ -22,7 +22,7 @@
 //! `lib/gdeflate_decompress_template.h` and `lib/deflate_constants.h`.
 //!
 //! The symbol tables are **DEFLATE64**, not plain DEFLATE. Getting this wrong
-//! is the usual reason a GDeflate port almost works:
+//! is the usual reason a `GDeflate` port almost works:
 //!
 //! * length symbol 285 is base 3 with 16 extra bits (matches up to 65538
 //!   bytes, enough to span a whole tile), not the fixed 258 of plain DEFLATE;
@@ -89,24 +89,24 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::TooSmall => write!(f, "stream too small"),
-            Error::BadHeader { id, magic } => {
+            Self::TooSmall => write!(f, "stream too small"),
+            Self::BadHeader { id, magic } => {
                 write!(f, "bad tile stream header id={id:#x} magic={magic:#x}")
             }
-            Error::UnexpectedTileSizeIndex(i) => write!(f, "unexpected tileSizeIdx {i}"),
-            Error::BadLastTileSize { size, tiles } => write!(
+            Self::UnexpectedTileSizeIndex(i) => write!(f, "unexpected tileSizeIdx {i}"),
+            Self::BadLastTileSize { size, tiles } => write!(
                 f,
                 "lastTileSize {size} is impossible for {tiles} tiles of {DEFAULT_TILE_SIZE} bytes"
             ),
-            Error::OutOfInput { at } => write!(f, "ran out of input at offset {at}"),
-            Error::OutputOverflow(what) => write!(f, "output overflow ({what})"),
-            Error::MatchBeforeStart(what) => write!(f, "match offset before start ({what})"),
-            Error::ReservedBlockType => write!(f, "reserved block type 3"),
-            Error::BadCodeLengths => write!(f, "code length list overruns its declared size"),
-            Error::TileSize { tile, got, want } => {
+            Self::OutOfInput { at } => write!(f, "ran out of input at offset {at}"),
+            Self::OutputOverflow(what) => write!(f, "output overflow ({what})"),
+            Self::MatchBeforeStart(what) => write!(f, "match offset before start ({what})"),
+            Self::ReservedBlockType => write!(f, "reserved block type 3"),
+            Self::BadCodeLengths => write!(f, "code length list overruns its declared size"),
+            Self::TileSize { tile, got, want } => {
                 write!(f, "tile {tile} produced {got} bytes, expected {want}")
             }
-            Error::StreamSize { got, declared } => {
+            Self::StreamSize { got, declared } => {
                 write!(f, "stream size {got} != declared {declared}")
             }
         }
@@ -128,8 +128,8 @@ struct Table {
 }
 
 impl Table {
-    fn new() -> Self {
-        Table {
+    const fn new() -> Self {
+        Self {
             entries: Vec::new(),
             mask: 0,
         }
@@ -169,7 +169,7 @@ fn build_table(lengths: &[u8]) -> Table {
 /// The same, reusing `table`'s allocation. A page can hold many dynamic
 /// blocks, and rebuilding is common enough that the allocation shows up.
 fn build_table_into(lengths: &[u8], table: &mut Table) {
-    let max_len = lengths.iter().copied().max().unwrap_or(0) as u32;
+    let max_len = u32::from(lengths.iter().copied().max().unwrap_or(0));
     if max_len == 0 {
         table.entries.clear();
         table.entries.push(TableEntry::default());
@@ -202,7 +202,7 @@ fn build_table_into(lengths: &[u8], table: &mut Table) {
         }
         let c = next_code[l as usize];
         next_code[l as usize] += 1;
-        let rev = reverse_bits(c, l as u32) as usize;
+        let rev = reverse_bits(c, u32::from(l)) as usize;
         let step = 1usize << l;
         let fill = TableEntry {
             symbol: sym as u16,
@@ -229,7 +229,7 @@ struct Lanes<'a> {
 }
 
 impl<'a> Lanes<'a> {
-    fn new(data: &'a [u8], pos: usize) -> Self {
+    const fn new(data: &'a [u8], pos: usize) -> Self {
         Lanes {
             bitbuf: [0; NUM_STREAMS],
             bitsleft: [0; NUM_STREAMS],
@@ -261,7 +261,7 @@ impl<'a> Lanes<'a> {
     fn refill(&mut self) -> Result<(), Error> {
         let i = self.idx;
         if self.bitsleft[i] < LOW_WATERMARK_BITS as i32 {
-            let w = self.packet()? as u64;
+            let w = u64::from(self.packet()?);
             self.bitbuf[i] |= w << self.bitsleft[i];
             self.bitsleft[i] += BITS_PER_PACKET as i32;
         }
@@ -269,7 +269,7 @@ impl<'a> Lanes<'a> {
     }
 
     #[inline]
-    fn peek(&self, n: u32) -> u64 {
+    const fn peek(&self, n: u32) -> u64 {
         self.bitbuf[self.idx] & ((1u64 << n) - 1)
     }
 
@@ -298,7 +298,7 @@ impl<'a> Lanes<'a> {
     #[inline]
     fn decode(&mut self, table: &Table) -> u16 {
         let entry = table.entries[(self.bitbuf[self.idx] & table.mask) as usize];
-        self.drop_bits(entry.length as u32);
+        self.drop_bits(u32::from(entry.length));
         entry.symbol
     }
 }
@@ -330,7 +330,7 @@ fn copy_match(
     Ok(())
 }
 
-/// Decode one GDeflate page into `out[out_start..out_limit]`.
+/// Decode one `GDeflate` page into `out[out_start..out_limit]`.
 /// Returns how many bytes it produced.
 pub fn decompress_page(
     data: &[u8],
@@ -344,7 +344,7 @@ pub fn decompress_page(
 
     // Prime all 32 lanes with one packet each; idx returns to 0.
     for n in 0..NUM_STREAMS {
-        l.bitbuf[n] = l.packet()? as u64;
+        l.bitbuf[n] = u64::from(l.packet()?);
         l.bitsleft[n] = BITS_PER_PACKET as i32;
     }
 
@@ -437,7 +437,24 @@ pub fn decompress_page(
         // Main interleaved decode loop.
         l.idx = 0;
         loop {
-            if !l.pending[l.idx] {
+            if l.pending[l.idx] {
+                let osym = l.decode(offset_table) as usize;
+                if osym >= OFFSET_BASE.len() {
+                    return Err(Error::ReservedBlockType);
+                }
+                let offset = OFFSET_BASE[osym] as usize + l.take(OFFSET_EXTRA[osym]) as usize;
+                let i = l.idx;
+                copy_match(
+                    out,
+                    l.cp_dst[i],
+                    offset,
+                    l.cp_len[i] as usize,
+                    out_start,
+                    "match",
+                )?;
+                l.pending[i] = false;
+                l.advance()?;
+            } else {
                 let sym = l.decode(litlen_table);
                 if sym < 256 {
                     if out_pos >= out_limit {
@@ -465,23 +482,6 @@ pub fn decompress_page(
                 if out_pos > out_limit {
                     return Err(Error::OutputOverflow("match reserve"));
                 }
-                l.advance()?;
-            } else {
-                let osym = l.decode(offset_table) as usize;
-                if osym >= OFFSET_BASE.len() {
-                    return Err(Error::ReservedBlockType);
-                }
-                let offset = OFFSET_BASE[osym] as usize + l.take(OFFSET_EXTRA[osym]) as usize;
-                let i = l.idx;
-                copy_match(
-                    out,
-                    l.cp_dst[i],
-                    offset,
-                    l.cp_len[i] as usize,
-                    out_start,
-                    "match",
-                )?;
-                l.pending[i] = false;
                 l.advance()?;
             }
         }
@@ -517,7 +517,7 @@ pub fn decompress_page(
     Ok(out_pos - out_start)
 }
 
-/// Header of an SCS GDeflate tile stream.
+/// Header of an SCS `GDeflate` tile stream.
 #[derive(Debug, Clone, Copy)]
 pub struct TileStream {
     pub num_tiles: usize,
@@ -564,7 +564,7 @@ pub fn parse_tile_stream(data: &[u8]) -> Result<TileStream, Error> {
     })
 }
 
-/// Decompress a full SCS GDeflate tile stream.
+/// Decompress a full SCS `GDeflate` tile stream.
 pub fn decompress(data: &[u8], uncompressed_size: Option<usize>) -> Result<Vec<u8>, Error> {
     let stream = parse_tile_stream(data)?;
     let data_start = 8 + stream.num_tiles * 4;

@@ -1,5 +1,5 @@
 //! Unified opener for the three container formats that use the `.scs`
-//! extension: HashFS v2, HashFS v1 and plain ZIP.
+//! extension: `HashFS` v2, `HashFS` v1 and plain ZIP.
 //!
 //! [`Archive::open`] sniffs the header and returns a reader with one interface
 //! over all three, so callers do not care which they got.
@@ -25,13 +25,13 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "{e}"),
-            Error::HashFs(e) => write!(f, "{e}"),
-            Error::Zip(e) => write!(f, "{e}"),
-            Error::Unrecognised => {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::HashFs(e) => write!(f, "{e}"),
+            Self::Zip(e) => write!(f, "{e}"),
+            Self::Unrecognised => {
                 write!(f, "unrecognised .scs container (not HashFS or ZIP)")
             }
-            Error::UnsupportedVersion(v) => write!(f, "unsupported HashFS version {v}"),
+            Self::UnsupportedVersion(v) => write!(f, "unsupported HashFS version {v}"),
         }
     }
 }
@@ -40,26 +40,26 @@ impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
+        Self::Io(e)
     }
 }
 
 impl From<hashfs2::Error> for Error {
     fn from(e: hashfs2::Error) -> Self {
-        Error::HashFs(e)
+        Self::HashFs(e)
     }
 }
 
 impl From<zip::Error> for Error {
     fn from(e: zip::Error) -> Self {
-        Error::Zip(e)
+        Self::Zip(e)
     }
 }
 
 /// How to address one entry, whichever container it came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
-    /// HashFS: the CityHash64 of the path.
+    /// `HashFS`: the `CityHash64` of the path.
     Hash(u64),
     /// ZIP: the member's position in the central directory.
     Index(usize),
@@ -91,31 +91,31 @@ impl Archive {
         if read >= 6 && &magic[..4] == b"SCS#" {
             let version = u16::from_le_bytes(magic[4..6].try_into().expect("2 bytes"));
             return match version {
-                2 => Ok(Archive::V2(HashFsV2::open(path)?)),
-                1 => Ok(Archive::V1(HashFsV1::open(path)?)),
+                2 => Ok(Self::V2(HashFsV2::open(path)?)),
+                1 => Ok(Self::V1(HashFsV1::open(path)?)),
                 other => Err(Error::UnsupportedVersion(other)),
             };
         }
         if read >= 2 && &magic[..2] == b"PK" {
-            return Ok(Archive::Zip(ZipArchive::open(path)?));
+            return Ok(Self::Zip(ZipArchive::open(path)?));
         }
         Err(Error::Unrecognised)
     }
 
-    pub fn format_name(&self) -> &'static str {
+    pub const fn format_name(&self) -> &'static str {
         match self {
-            Archive::V2(_) => "HashFS v2",
-            Archive::V1(_) => "HashFS v1",
-            Archive::Zip(_) => "ZIP",
+            Self::V2(_) => "HashFS v2",
+            Self::V1(_) => "HashFS v1",
+            Self::Zip(_) => "ZIP",
         }
     }
 
     /// Walk the directory tree, resolving names. ZIP already carries them.
     pub fn build_tree(&mut self) -> Tree {
         match self {
-            Archive::V2(a) => a.build_tree(),
-            Archive::V1(a) => a.build_tree(),
-            Archive::Zip(a) => {
+            Self::V2(a) => a.build_tree(),
+            Self::V1(a) => a.build_tree(),
+            Self::Zip(a) => {
                 let mut tree = Tree::default();
                 for m in &a.members {
                     if m.is_dir {
@@ -129,10 +129,10 @@ impl Archive {
         }
     }
 
-    /// Every entry, in a stable order: by hash for HashFS, by position for ZIP.
+    /// Every entry, in a stable order: by hash for `HashFS`, by position for ZIP.
     pub fn entries(&self) -> Vec<EntryInfo> {
         match self {
-            Archive::V2(a) => {
+            Self::V2(a) => {
                 let mut keys: Vec<u64> = a.entries.keys().copied().collect();
                 keys.sort_unstable();
                 keys.into_iter()
@@ -149,7 +149,7 @@ impl Archive {
                     })
                     .collect()
             }
-            Archive::V1(a) => {
+            Self::V1(a) => {
                 let mut keys: Vec<u64> = a.entries.keys().copied().collect();
                 keys.sort_unstable();
                 keys.into_iter()
@@ -166,7 +166,7 @@ impl Archive {
                     })
                     .collect()
             }
-            Archive::Zip(a) => a
+            Self::Zip(a) => a
                 .members
                 .iter()
                 .enumerate()
@@ -188,25 +188,25 @@ impl Archive {
 
     pub fn read(&self, key: Key) -> Result<Vec<u8>, Error> {
         Ok(match (self, key) {
-            (Archive::V2(a), Key::Hash(h)) => a.read_entry(h)?,
-            (Archive::V1(a), Key::Hash(h)) => a.read_entry(h)?,
-            (Archive::Zip(a), Key::Index(i)) => a.read_index(i)?,
+            (Self::V2(a), Key::Hash(h)) => a.read_entry(h)?,
+            (Self::V1(a), Key::Hash(h)) => a.read_entry(h)?,
+            (Self::Zip(a), Key::Index(i)) => a.read_index(i)?,
             _ => return Err(Error::Unrecognised),
         })
     }
 
     pub fn read_path(&self, path: &str) -> Result<Vec<u8>, Error> {
         Ok(match self {
-            Archive::V2(a) => a.read_path(path)?,
-            Archive::V1(a) => a.read_path(path)?,
-            Archive::Zip(a) => a.read_path(path)?,
+            Self::V2(a) => a.read_path(path)?,
+            Self::V1(a) => a.read_path(path)?,
+            Self::Zip(a) => a.read_path(path)?,
         })
     }
 
     /// The tobj image part header for an entry, when the container has one.
     pub fn image_header(&self, key: Key) -> Option<Vec<u8>> {
         match (self, key) {
-            (Archive::V2(a), Key::Hash(h)) => a.entries.get(&h)?.image_header().map(|s| s.to_vec()),
+            (Self::V2(a), Key::Hash(h)) => a.entries.get(&h)?.image_header().map(<[u8]>::to_vec),
             _ => None,
         }
     }

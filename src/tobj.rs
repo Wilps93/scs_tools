@@ -1,6 +1,6 @@
-//! Texture reconstruction for HashFS v2.
+//! Texture reconstruction for `HashFS` v2.
 //!
-//! In HashFS v2 a texture is one "tobj" entry: the `kind == 1` metadata part
+//! In `HashFS` v2 a texture is one "tobj" entry: the `kind == 1` metadata part
 //! describes the image and the data part holds texels in **D3D12 upload
 //! layout** (GPU-ready), GDeflate-compressed.
 //!
@@ -28,7 +28,7 @@
 
 use std::fmt::Write as _;
 
-fn align(x: usize, a: usize) -> usize {
+const fn align(x: usize, a: usize) -> usize {
     x.div_ceil(a) * a
 }
 
@@ -57,7 +57,7 @@ pub const R16G16B16A16_UNORM: u32 = 11;
 pub const R32G32B32A32_FLOAT: u32 = 2;
 
 /// Fallback DXGI for a detected block class.
-fn default_dxgi(block: u32, bpp: u32) -> u32 {
+const fn default_dxgi(block: u32, bpp: u32) -> u32 {
     match (block, bpp) {
         (1, 1) => R8_UNORM,
         (1, 2) => R8G8_UNORM,
@@ -76,7 +76,7 @@ fn default_dxgi(block: u32, bpp: u32) -> u32 {
 /// `(3,5)` decodes cleanly only as BC5 (mean RGB (127,127,0), a normal map);
 /// `(0,5)` carries single-channel `_mask`/`_ao` data, so BC4; `(13,4)`/`(14,4)`
 /// carry `_c` colour, so BC7; `(7,4)`/`(8,4)` are diffuse, so BC1.
-pub fn format_code(flags: u8, byte5: u8) -> Option<u32> {
+pub const fn format_code(flags: u8, byte5: u8) -> Option<u32> {
     Some(match (flags, byte5) {
         (0x0, 5) => BC4_UNORM,
         (0x7, 4) => BC1_UNORM,
@@ -95,7 +95,7 @@ pub fn format_code(flags: u8, byte5: u8) -> Option<u32> {
 
 /// Expected `(block, bpp)` for a DXGI format, used to validate a code against
 /// the footprint that was actually measured.
-fn dxgi_block(dxgi: u32) -> Option<(u32, u32)> {
+const fn dxgi_block(dxgi: u32) -> Option<(u32, u32)> {
     Some(match dxgi {
         BC1_UNORM | BC4_UNORM => (4, 8),
         BC3_UNORM | BC5_UNORM | BC6H_UF16 | BC7_UNORM => (4, 16),
@@ -129,13 +129,13 @@ pub fn parse_image_meta(img: &[u8]) -> Option<ImageMeta> {
     if img.len() < 8 {
         return None;
     }
-    let width = u16::from_le_bytes(img[0..2].try_into().expect("2 bytes")) as u32 + 1;
-    let height = u16::from_le_bytes(img[2..4].try_into().expect("2 bytes")) as u32 + 1;
+    let width = u32::from(u16::from_le_bytes(img[0..2].try_into().expect("2 bytes"))) + 1;
+    let height = u32::from(u16::from_le_bytes(img[2..4].try_into().expect("2 bytes"))) + 1;
     let is_cube = img[6] & 0x01 != 0;
     Some(ImageMeta {
         width,
         height,
-        mips: (img[4] & 0x0F) as u32 + 1,
+        mips: u32::from(img[4] & 0x0F) + 1,
         is_cube,
         faces: if is_cube { 6 } else { 1 },
         flags: img[4] >> 4,
@@ -147,7 +147,7 @@ pub fn parse_image_meta(img: &[u8]) -> Option<ImageMeta> {
 }
 
 /// `(pitch, tight_row, rows, subresource_size)` for one mip.
-fn subres(mw: u32, mh: u32, block: u32, bpp: u32) -> (usize, usize, usize, usize) {
+const fn subres(mw: u32, mh: u32, block: u32, bpp: u32) -> (usize, usize, usize, usize) {
     let (trow, rows) = if block == 1 {
         ((mw * bpp) as usize, mh as usize)
     } else {

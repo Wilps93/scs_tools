@@ -167,7 +167,7 @@ fn gdeflate_survives_malformed_streams() {
         c.extend_from_slice(&num_tiles.to_le_bytes());
         c.extend_from_slice(&(1u32 | (1024u32 << 2)).to_le_bytes());
         cases.push(c.clone());
-        c.extend(noise(num_tiles as u64, 256));
+        c.extend(noise(u64::from(num_tiles), 256));
         cases.push(c);
     }
     for seed in 0..32u64 {

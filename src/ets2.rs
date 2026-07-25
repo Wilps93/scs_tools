@@ -46,17 +46,17 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Sii(e) => write!(f, "{e}"),
-            Error::Bsii(e) => write!(f, "{e}"),
-            Error::NotBinary(got) => write!(
+            Self::Sii(e) => write!(f, "{e}"),
+            Self::Bsii(e) => write!(f, "{e}"),
+            Self::NotBinary(got) => write!(
                 f,
                 "save games are stored as binary SII; this file decoded to \
                  {got}, which carries no structure to read"
             ),
-            Error::NoDeliveryLog => {
+            Self::NoDeliveryLog => {
                 write!(f, "no delivery_log unit in this file -- is it a save?")
             }
-            Error::MissingField(which) => write!(f, "{which}"),
+            Self::MissingField(which) => write!(f, "{which}"),
         }
     }
 }
@@ -65,13 +65,13 @@ impl std::error::Error for Error {}
 
 impl From<sii::Error> for Error {
     fn from(e: sii::Error) -> Self {
-        Error::Sii(e)
+        Self::Sii(e)
     }
 }
 
 impl From<bsii::Error> for Error {
     fn from(e: bsii::Error) -> Self {
-        Error::Bsii(e)
+        Self::Bsii(e)
     }
 }
 
@@ -106,7 +106,7 @@ impl Delivery {
         if params.len() < MIN_PARAMS {
             return None;
         }
-        Some(Delivery {
+        Some(Self {
             source_company: params[P_SOURCE_COMPANY].clone(),
             destination_company: params[P_DESTINATION_COMPANY].clone(),
             cargo: params[P_CARGO].clone(),
@@ -182,14 +182,14 @@ impl Save {
         let mut cargo_jobs: BTreeMap<String, usize> = BTreeMap::new();
         for x in d {
             *jobs.entry(x.job_type.clone()).or_insert(0) += 1;
-            *brand_km.entry(x.brand().to_string()).or_insert(0) += x.distance_km as u64;
+            *brand_km.entry(x.brand().to_string()).or_insert(0) += u64::from(x.distance_km);
             *company_jobs.entry(x.source_id().to_string()).or_insert(0) += 1;
             *company_jobs
                 .entry(x.destination_id().to_string())
                 .or_insert(0) += 1;
             *cargo_jobs.entry(x.cargo_id().to_string()).or_insert(0) += 1;
         }
-        let total_km: u64 = d.iter().map(|x| x.distance_km as u64).sum();
+        let total_km: u64 = d.iter().map(|x| u64::from(x.distance_km)).sum();
         let total_rev: f64 = d.iter().map(|x| x.revenue).sum();
 
         let mut out = Analytics {
@@ -256,9 +256,8 @@ fn deliveries(parsed: &bsii::BsiiFile<'_>) -> Result<Vec<Delivery>, Error> {
         .blocks_named("delivery_log")
         .next()
         .ok_or(Error::NoDeliveryLog)?;
-    let order = match parsed.field(log, "entries") {
-        Some(bsii::Value::Array(ids)) => ids,
-        _ => return Err(Error::MissingField("delivery_log has no 'entries' array")),
+    let Some(bsii::Value::Array(order)) = parsed.field(log, "entries") else {
+        return Err(Error::MissingField("delivery_log has no 'entries' array"));
     };
 
     // Index the entry blocks so ordering is a lookup rather than a scan.
@@ -384,12 +383,14 @@ pub fn cargo_metadata(game_dir: &Path) -> BTreeMap<String, CargoInfo> {
     };
     let mut paths: Vec<_> = dir
         .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|e| e == "scs"))
+        // Case-insensitive: Windows filesystems do not care, and a mod pack
+        // shipping ARCHIVE.SCS should still be read.
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scs")))
         .collect();
     paths.sort();
 
     for path in paths {
-        if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) == 0 {
+        if std::fs::metadata(&path).map_or(0, |m| m.len()) == 0 {
             continue;
         }
         let Ok(mut archive) = crate::Archive::open(&path) else {

@@ -1,4 +1,4 @@
-//! HashFS **version 2** writer — build a `.scs` from a directory tree.
+//! `HashFS` **version 2** writer — build a `.scs` from a directory tree.
 //!
 //! Produces a structurally correct v2 archive: files and directory listings,
 //! each payload zlib-compressed or stored, with the entry table (index 1) and
@@ -12,8 +12,8 @@
 //! ```
 //!
 //! Compression is plain zlib (`0x10`) or store (`0x00`). Textures are packed as
-//! ordinary files — the combined tobj+texel object with GDeflate re-tiling
-//! would need a GDeflate *encoder*, which this does not have, so include the
+//! ordinary files — the combined tobj+texel object with `GDeflate` re-tiling
+//! would need a `GDeflate` *encoder*, which this does not have, so include the
 //! `.dds` files themselves. That matches the reference Perl writer and what the
 //! game accepts through its backward-compatible paths.
 
@@ -49,19 +49,19 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "{e}"),
-            Error::NotADirectory(p) => write!(f, "not a directory: {p}"),
-            Error::TooLarge { name, size } => write!(
+            Self::Io(e) => write!(f, "{e}"),
+            Self::NotADirectory(p) => write!(f, "not a directory: {p}"),
+            Self::TooLarge { name, size } => write!(
                 f,
                 "entry {name:?} is {size} bytes, over the {MAX_ENTRY_SIZE} \
                  limit of the 24-bit v2 size fields"
             ),
-            Error::NameTooLong { name, len } => write!(
+            Self::NameTooLong { name, len } => write!(
                 f,
                 "name {name:?} is {len} bytes, over the {MAX_NAME_LEN} a \
                  directory listing can record"
             ),
-            Error::TooManyEntries { dir, count } => write!(
+            Self::TooManyEntries { dir, count } => write!(
                 f,
                 "directory {dir:?} holds {count} entries, more than a listing \
                  can count"
@@ -74,7 +74,7 @@ impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
+        Self::Io(e)
     }
 }
 
@@ -207,7 +207,7 @@ struct Staged {
     meta_index: u32,
 }
 
-/// Create a HashFS v2 archive at `archive_path` from the directory `root`.
+/// Create a `HashFS` v2 archive at `archive_path` from the directory `root`.
 pub fn create(archive_path: &Path, root: &Path, compress: bool) -> Result<Summary, Error> {
     if !root.is_dir() {
         return Err(Error::NotADirectory(root.display().to_string()));
@@ -336,11 +336,7 @@ fn worker_count() -> usize {
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
         .filter(|n| *n > 0)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(1)
-        })
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// Compress every staged payload in place, in parallel.
@@ -491,9 +487,9 @@ mod tests {
         for (rel, data) in contents {
             assert_eq!(&fs2.read_path(rel).unwrap(), data, "{rel}");
         }
-        let mut files = tree.files.clone();
+        let mut files = tree.files;
         files.sort();
-        let mut want: Vec<String> = contents.iter().map(|(r, _)| r.to_string()).collect();
+        let mut want: Vec<String> = contents.iter().map(|(r, _)| (*r).to_string()).collect();
         want.sort();
         assert_eq!(files, want);
 

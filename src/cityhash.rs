@@ -1,8 +1,8 @@
-//! CityHash64, exactly the variant SCS Software's HashFS archives use.
+//! `CityHash64`, exactly the variant SCS Software's `HashFS` archives use.
 //!
-//! This matches the `CityHash64` bundled with String::CityHash 0.10 (city.cc,
-//! Copyright 2011 Google). CityHash 0.11 and later changed the algorithm and
-//! produce different hashes, so a generic library CityHash is **not** a
+//! This matches the `CityHash64` bundled with `String::CityHash` 0.10 (city.cc,
+//! Copyright 2011 Google). `CityHash` 0.11 and later changed the algorithm and
+//! produce different hashes, so a generic library `CityHash` is **not** a
 //! substitute here.
 //!
 //! Hashes are taken over raw path bytes — no leading slash, forward slashes,
@@ -23,7 +23,7 @@ fn fetch32(s: &[u8], i: usize) -> u32 {
 }
 
 /// Rotate right, passing 0 through unchanged the way the reference does.
-fn rotate(val: u64, shift: u32) -> u64 {
+const fn rotate(val: u64, shift: u32) -> u64 {
     if shift == 0 {
         val
     } else {
@@ -31,11 +31,11 @@ fn rotate(val: u64, shift: u32) -> u64 {
     }
 }
 
-fn shift_mix(val: u64) -> u64 {
+const fn shift_mix(val: u64) -> u64 {
     val ^ (val >> 47)
 }
 
-fn hash128to64(low: u64, high: u64) -> u64 {
+const fn hash128to64(low: u64, high: u64) -> u64 {
     let a = (low ^ high).wrapping_mul(K_MUL);
     let a = a ^ (a >> 47);
     let b = (high ^ a).wrapping_mul(K_MUL);
@@ -43,7 +43,7 @@ fn hash128to64(low: u64, high: u64) -> u64 {
     b.wrapping_mul(K_MUL)
 }
 
-fn hash_len16(u: u64, v: u64) -> u64 {
+const fn hash_len16(u: u64, v: u64) -> u64 {
     hash128to64(u, v)
 }
 
@@ -55,15 +55,15 @@ fn hash_len0to16(s: &[u8]) -> u64 {
         return hash_len16(a, (b.wrapping_add(len as u64)).rotate_right(len as u32)) ^ b;
     }
     if len >= 4 {
-        let a = fetch32(s, 0) as u64;
-        return hash_len16(len as u64 + (a << 3), fetch32(s, len - 4) as u64);
+        let a = u64::from(fetch32(s, 0));
+        return hash_len16(len as u64 + (a << 3), u64::from(fetch32(s, len - 4)));
     }
     if len > 0 {
-        let a = s[0] as u32;
-        let b = s[len >> 1] as u32;
-        let c = s[len - 1] as u32;
-        let y = a.wrapping_add(b << 8) as u64;
-        let z = (len as u32).wrapping_add(c << 2) as u64;
+        let a = u32::from(s[0]);
+        let b = u32::from(s[len >> 1]);
+        let c = u32::from(s[len - 1]);
+        let y = u64::from(a.wrapping_add(b << 8));
+        let z = u64::from((len as u32).wrapping_add(c << 2));
         return shift_mix(y.wrapping_mul(K2) ^ z.wrapping_mul(K3)).wrapping_mul(K2);
     }
     K2
@@ -85,7 +85,7 @@ fn hash_len17to32(s: &[u8]) -> u64 {
     )
 }
 
-fn weak_hash_raw(w: u64, x: u64, y: u64, z: u64, a: u64, b: u64) -> (u64, u64) {
+const fn weak_hash_raw(w: u64, x: u64, y: u64, z: u64, a: u64, b: u64) -> (u64, u64) {
     let mut a = a.wrapping_add(w);
     let mut b = rotate(b.wrapping_add(a).wrapping_add(z), 21);
     let c = a;
@@ -140,7 +140,7 @@ fn hash_len33to64(s: &[u8]) -> u64 {
     shift_mix(r.wrapping_mul(K0).wrapping_add(vs)).wrapping_mul(K2)
 }
 
-/// CityHash64 of `data`, matching the SCS HashFS variant.
+/// `CityHash64` of `data`, matching the SCS `HashFS` variant.
 pub fn cityhash64(data: &[u8]) -> u64 {
     let len = data.len();
     if len <= 32 {

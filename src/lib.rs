@@ -1,8 +1,8 @@
 //! Read, unpack and pack SCS Software `.scs` archives, and decode the SII unit
 //! files inside them (Euro Truck Simulator 2 / American Truck Simulator).
 //!
-//! Three container formats are auto-detected from the header — HashFS v2
-//! (game 1.50+), HashFS v1 and plain ZIP — and four SII encodings, which nest:
+//! Three container formats are auto-detected from the header — `HashFS` v2
+//! (game 1.50+), `HashFS` v1 and plain ZIP — and four SII encodings, which nest:
 //! an [`sii::Format::Scsc`] file decrypts to text *or* to binary
 //! [`sii::Format::Bsii`], and either may itself be [`sii::Format::Nk3`].
 //!

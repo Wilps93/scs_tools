@@ -8,8 +8,8 @@
 //! the parent of this crate is tried first, since the tool usually lives in
 //! the game folder.
 //!
-//! What they cover that the unit tests cannot: the HashFS index against bytes
-//! SCS actually wrote, CityHash64 name recovery at scale, GDeflate on real
+//! What they cover that the unit tests cannot: the `HashFS` index against bytes
+//! SCS actually wrote, `CityHash64` name recovery at scale, `GDeflate` on real
 //! texture payloads, and the tobj → DDS geometry.
 
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ fn archive(name: &str) -> Option<PathBuf> {
     let path = game_dir()?.join(name);
     path.is_file()
         .then_some(path)
-        .filter(|p| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) > 0)
+        .filter(|p| std::fs::metadata(p).map_or(0, |m| m.len()) > 0)
 }
 
 macro_rules! require {
@@ -86,7 +86,7 @@ fn reads_every_archive_in_the_installation() {
             "{name}: tree accounts for fewer entries than the index holds"
         );
 
-        let big = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0) > 400 * 1024 * 1024;
+        let big = std::fs::metadata(path).map_or(0, |m| m.len()) > 400 * 1024 * 1024;
         if big {
             continue;
         }
@@ -419,7 +419,7 @@ fn reads_the_delivery_log_from_a_real_save() {
                 path.display()
             );
             if d.distance_km > 50 {
-                let per_km = d.revenue / d.distance_km as f64;
+                let per_km = d.revenue / f64::from(d.distance_km);
                 assert!(
                     (1.0..500.0).contains(&per_km),
                     "{per_km:.1} per km is out of range in {} -- the revenue and \

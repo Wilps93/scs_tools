@@ -181,11 +181,15 @@ cargo test                    # unit + synthetic archives, no game needed
 cargo test --release          # + real-archive tests, if a game dir is found
 SCS_GAME_DIR=/path/to/game cargo test --release
 
-cargo clippy --all-targets    # clean
+cargo clippy --all-targets    # clean, with pedantic + nursery + cargo enabled
 cargo fmt --check             # clean
 cargo doc --no-deps           # clean
 cargo +1.74 check             # the declared MSRV really does build
 ```
+
+The lint level is set in `Cargo.toml` rather than left to whoever runs clippy,
+so "it is clean" means the same thing for everyone. `pedantic`, `nursery` and
+`cargo` are all on; each exception is listed there with the reason for it.
 
 The debug build keeps arithmetic overflow checks that the release build drops,
 so it is worth pointing at real data occasionally: `cargo build` then

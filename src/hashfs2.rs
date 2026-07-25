@@ -1,7 +1,7 @@
-//! SCS HashFS version 2 (`.scs`) reader.
+//! SCS `HashFS` version 2 (`.scs`) reader.
 //!
 //! Used by Euro Truck Simulator 2 / American Truck Simulator 1.50+. Magic
-//! `SCS#`, version 2, hash method `CITY` (CityHash64, SCS variant).
+//! `SCS#`, version 2, hash method `CITY` (`CityHash64`, SCS variant).
 //!
 //! ```text
 //! Header (0x34 bytes, little-endian):
@@ -52,7 +52,7 @@ pub const COMPRESSION_GDEFLATE: u8 = 0x30;
 
 /// Known top-level names in ETS2 / ATS archives.
 ///
-/// HashFS stores only hashes plus per-directory listings, so recovering names
+/// `HashFS` stores only hashes plus per-directory listings, so recovering names
 /// needs at least one known node per connected subtree. The root lists most of
 /// them, but some archives are subtrees with no root (`locale.scs`) and some
 /// keep unlinked subtrees under a present-but-empty root (`core.scs`).
@@ -127,34 +127,34 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "{e}"),
-            Error::TooSmall => write!(f, "file too small to be a HashFS archive"),
-            Error::BadMagic(m) => write!(f, "not an SCS archive (magic {m:?})"),
-            Error::UnsupportedVersion(v) => {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::TooSmall => write!(f, "file too small to be a HashFS archive"),
+            Self::BadMagic(m) => write!(f, "not an SCS archive (magic {m:?})"),
+            Self::UnsupportedVersion(v) => {
                 write!(f, "unsupported HashFS version {v} (this reader handles v2)")
             }
-            Error::UnsupportedHashMethod(m) => write!(f, "unsupported hash method {m:?}"),
-            Error::UnsupportedSalt(s) => write!(f, "unsupported salt {s}"),
-            Error::ShortRead { at, got, want } => {
+            Self::UnsupportedHashMethod(m) => write!(f, "unsupported hash method {m:?}"),
+            Self::UnsupportedSalt(s) => write!(f, "unsupported salt {s}"),
+            Self::ShortRead { at, got, want } => {
                 write!(f, "short read at {at:#x}: got {got} of {want}")
             }
-            Error::IndexSize { at, got, want } => {
+            Self::IndexSize { at, got, want } => {
                 write!(f, "index at {at:#x} inflated to {got}, expected {want}")
             }
-            Error::Inflate(why) => write!(f, "index did not inflate: {why}"),
-            Error::UnknownCompression { compression, hash } => write!(
+            Self::Inflate(why) => write!(f, "index did not inflate: {why}"),
+            Self::UnknownCompression { compression, hash } => write!(
                 f,
                 "unknown compression {compression:#x} for entry {hash:#018x}"
             ),
-            Error::GDeflate { hash, source } => {
+            Self::GDeflate { hash, source } => {
                 write!(f, "GDeflate error for entry {hash:#018x}: {source}")
             }
-            Error::SizeMismatch { hash, got, want } => write!(
+            Self::SizeMismatch { hash, got, want } => write!(
                 f,
                 "entry {hash:#018x} decompressed to {got}, expected {want} (mod 2**24)"
             ),
-            Error::NotFound(p) => write!(f, "not found: {p}"),
-            Error::MalformedListing => write!(f, "malformed directory listing"),
+            Self::NotFound(p) => write!(f, "not found: {p}"),
+            Self::MalformedListing => write!(f, "malformed directory listing"),
         }
     }
 }
@@ -163,7 +163,7 @@ impl std::error::Error for Error {}
 
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
+        Self::Io(e)
     }
 }
 
@@ -194,7 +194,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn is_compressed(&self) -> bool {
+    pub const fn is_compressed(&self) -> bool {
         self.compression == COMPRESSION_ZLIB
     }
 
@@ -251,7 +251,7 @@ impl HashFsV2 {
         let path = path.as_ref().to_path_buf();
         let mut file = File::open(&path)?;
         let header = Self::read_header(&mut file)?;
-        let mut fs = HashFsV2 {
+        let mut fs = Self {
             path,
             file,
             header,
@@ -359,7 +359,7 @@ impl HashFsV2 {
                 let off_low = u16::from_le_bytes(index2[d..d + 2].try_into().expect("2 bytes"));
                 let off_high = index2[d + 2];
                 let kind = index2[d + 3];
-                let word_offset = off_low as u32 | ((off_high as u32) << 16);
+                let word_offset = u32::from(off_low) | (u32::from(off_high) << 16);
                 let hsize = if kind & 0x80 != 0 {
                     16
                 } else if kind == 1 {
@@ -385,14 +385,14 @@ impl HashFsV2 {
             let (offset, zsize, size, compression, flags2, flags3) = match data_header {
                 None => (0, 0, 0, COMPRESSION_NONE, 0, 0),
                 Some(d) => {
-                    let zsize = u16::from_le_bytes(d[0..2].try_into().expect("2 bytes")) as u32
-                        | ((d[2] as u32) << 16);
+                    let zsize = u32::from(u16::from_le_bytes(d[0..2].try_into().expect("2 bytes")))
+                        | (u32::from(d[2]) << 16);
                     let flags2 = d[3];
-                    let size = u16::from_le_bytes(d[4..6].try_into().expect("2 bytes")) as u32
-                        | ((d[6] as u32) << 16);
+                    let size = u32::from(u16::from_le_bytes(d[4..6].try_into().expect("2 bytes")))
+                        | (u32::from(d[6]) << 16);
                     let flags3 = d[7];
                     let block_offset =
-                        u32::from_le_bytes(d[12..16].try_into().expect("4 bytes")) as u64;
+                        u64::from(u32::from_le_bytes(d[12..16].try_into().expect("4 bytes")));
                     (
                         block_offset * 0x10,
                         zsize,
@@ -428,7 +428,7 @@ impl HashFsV2 {
     }
 
     /// Both size fields are 24-bit and wrap for payloads over 16 MiB. The
-    /// GDeflate tile stream is self-describing, so recover the true compressed
+    /// `GDeflate` tile stream is self-describing, so recover the true compressed
     /// size from its header and tile-offset table.
     fn gdeflate_true_zsize(&self, entry_offset: u64, stored: u32) -> Result<u32, Error> {
         let mut head = [0u8; 8];
@@ -441,7 +441,9 @@ impl HashFsV2 {
             return Ok(stored);
         }
         let word = |i: usize| {
-            u32::from_le_bytes(table[i * 4..i * 4 + 4].try_into().expect("4 bytes")) as u64
+            u64::from(u32::from_le_bytes(
+                table[i * 4..i * 4 + 4].try_into().expect("4 bytes"),
+            ))
         };
         if num_tiles == 0 {
             return Ok(stored);
@@ -553,7 +555,10 @@ impl HashFsV2 {
     /// archive filename (`locale.scs` -> `locale`), since an archive may be a
     /// subtree with no root, or may hide unlinked subtrees under an empty one.
     pub fn build_tree(&mut self) -> Tree {
-        let mut roots: Vec<String> = DEFAULT_ROOTS.iter().map(|s| s.to_string()).collect();
+        let mut roots: Vec<String> = DEFAULT_ROOTS
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         if let Some(stem) = self.path.file_stem().and_then(|s| s.to_str()) {
             for cand in [
                 stem.to_string(),
@@ -579,13 +584,11 @@ impl HashFsV2 {
             i += 1;
             tree.dirs.push(dpath.clone());
             let hash = cityhash64(dpath.as_bytes());
-            let data = match self.read_entry(hash) {
-                Ok(d) => d,
-                Err(_) => continue,
+            let Ok(data) = self.read_entry(hash) else {
+                continue;
             };
-            let (subdirs, dfiles) = match Self::parse_dir_listing(&data) {
-                Ok(v) => v,
-                Err(_) => continue,
+            let Ok((subdirs, dfiles)) = Self::parse_dir_listing(&data) else {
+                continue;
             };
             let prefix = if dpath.is_empty() {
                 String::new()
@@ -608,8 +611,8 @@ impl HashFsV2 {
         for kf in KNOWN_FILES {
             if let Some(fe) = self.entries.get_mut(&cityhash64(kf.as_bytes())) {
                 if fe.name.is_none() {
-                    fe.name = Some(kf.to_string());
-                    tree.files.push(kf.to_string());
+                    fe.name = Some((*kf).to_string());
+                    tree.files.push((*kf).to_string());
                 }
             }
         }

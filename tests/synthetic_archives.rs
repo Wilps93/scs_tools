@@ -1,6 +1,6 @@
 //! Tests for container formats that a game installation does not contain.
 //!
-//! Every `.scs` shipped with ETS2 1.50+ is HashFS v2, so v1 and ZIP get no
+//! Every `.scs` shipped with ETS2 1.50+ is `HashFS` v2, so v1 and ZIP get no
 //! coverage from real data no matter how much of it there is. Both are still
 //! accepted by the games for mods, so they are built here from scratch and
 //! read back through the same dispatcher the tool uses.
@@ -24,7 +24,7 @@ fn temp_dir(name: &str) -> PathBuf {
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
     for &b in data {
-        crc ^= b as u32;
+        crc ^= u32::from(b);
         for _ in 0..8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xEDB8_8320
@@ -44,7 +44,7 @@ fn deflate(data: &[u8]) -> Vec<u8> {
     e.finish().expect("vec finish")
 }
 
-/// Build a HashFS v1 archive from the specification in FORMAT.md §9.
+/// Build a `HashFS` v1 archive from the specification in FORMAT.md §9.
 ///
 /// ```text
 /// header (20 bytes) | payloads | entry table (entry_count * 32)
@@ -121,10 +121,10 @@ fn reads_a_hashfs_v1_archive() {
 
     let tree = a.build_tree();
     assert_eq!(tree.unresolved, 0, "every entry should be reachable");
-    let mut files = tree.files.clone();
+    let mut files = tree.files;
     files.sort();
     assert_eq!(files, vec!["hello.txt", "sub/deep.txt"]);
-    let mut dirs = tree.dirs.clone();
+    let mut dirs = tree.dirs;
     dirs.sort();
     assert_eq!(dirs, vec!["", "sub"], "root and one subdirectory");
 
@@ -276,7 +276,7 @@ fn reads_a_zip_container() {
     assert_eq!(a.format_name(), "ZIP");
 
     let tree = a.build_tree();
-    let mut files = tree.files.clone();
+    let mut files = tree.files;
     files.sort();
     assert_eq!(files, vec!["def/city.sii", "manifest.sii"]);
 

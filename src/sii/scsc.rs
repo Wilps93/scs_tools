@@ -12,7 +12,7 @@
 //! The plaintext is a zlib stream holding either textual `SiiNunit` or binary
 //! `BSII`; [`crate::sii::decode`] carries on from there.
 //!
-//! The key has been public since František Milt's SII_Decrypt. Nothing here
+//! The key has been public since František Milt's `SII_Decrypt`. Nothing here
 //! encrypts.
 
 use std::fmt;
@@ -47,28 +47,28 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::TooShort { len } => {
+            Self::TooShort { len } => {
                 write!(
                     f,
                     "too short for an ScsC header ({len} < {HEADER_LEN} bytes)"
                 )
             }
-            Error::BadSignature(got) => write!(
+            Self::BadSignature(got) => write!(
                 f,
                 "bad signature {:?}, expected {:?}",
                 String::from_utf8_lossy(got),
                 String::from_utf8_lossy(MAGIC)
             ),
-            Error::RaggedCiphertext { len } => {
+            Self::RaggedCiphertext { len } => {
                 write!(f, "ciphertext is {len} bytes, not a multiple of {BLOCK}")
             }
-            Error::Empty => write!(f, "ScsC file has no payload"),
-            Error::Decrypt => write!(f, "payload did not decrypt"),
-            Error::Decompress(why) => write!(
+            Self::Empty => write!(f, "ScsC file has no payload"),
+            Self::Decrypt => write!(f, "payload did not decrypt"),
+            Self::Decompress(why) => write!(
                 f,
                 "payload did not decompress ({why}) -- wrong key, or not an ScsC file"
             ),
-            Error::SizeMismatch { got, declared } => write!(
+            Self::SizeMismatch { got, declared } => write!(
                 f,
                 "payload decompressed to {got} bytes, header declares {declared}"
             ),

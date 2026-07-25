@@ -1,7 +1,7 @@
-//! SCS HashFS version 1 (`.scs`) reader.
+//! SCS `HashFS` version 1 (`.scs`) reader.
 //!
 //! The pre-1.50 archive format, still accepted by the games for mods. Magic
-//! `SCS#`, version 1, hash method `CITY` (the same CityHash64 variant as v2).
+//! `SCS#`, version 1, hash method `CITY` (the same `CityHash64` variant as v2).
 //!
 //! ```text
 //! Header (20 bytes, little-endian):
@@ -47,7 +47,7 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn compression(&self) -> u8 {
+    pub const fn compression(&self) -> u8 {
         if self.is_compressed {
             COMPRESSION_ZLIB
         } else {
@@ -95,10 +95,10 @@ impl HashFsV1 {
         let entry_count = u32::from_le_bytes(hdr[12..16].try_into().expect("4 bytes"));
         let entry_offset = u32::from_le_bytes(hdr[16..20].try_into().expect("4 bytes"));
 
-        file.seek(SeekFrom::Start(entry_offset as u64))?;
+        file.seek(SeekFrom::Start(u64::from(entry_offset)))?;
         let mut table = vec![0u8; entry_count as usize * 32];
         file.read_exact(&mut table).map_err(|_| Error::ShortRead {
-            at: entry_offset as u64,
+            at: u64::from(entry_offset),
             got: 0,
             want: table.len(),
         })?;
@@ -130,7 +130,7 @@ impl HashFsV1 {
             );
         }
 
-        let mut fs = HashFsV1 {
+        let mut fs = Self {
             path,
             file,
             header: Header {
@@ -209,7 +209,10 @@ impl HashFsV1 {
     }
 
     pub fn build_tree(&mut self) -> Tree {
-        let mut roots: Vec<String> = DEFAULT_ROOTS.iter().map(|s| s.to_string()).collect();
+        let mut roots: Vec<String> = DEFAULT_ROOTS
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         if let Some(stem) = self.path.file_stem().and_then(|s| s.to_str()) {
             for cand in [
                 stem.to_string(),
@@ -233,9 +236,8 @@ impl HashFsV1 {
             let dpath = queue[i].clone();
             i += 1;
             tree.dirs.push(dpath.clone());
-            let data = match self.read_entry(cityhash64(dpath.as_bytes())) {
-                Ok(d) => d,
-                Err(_) => continue,
+            let Ok(data) = self.read_entry(cityhash64(dpath.as_bytes())) else {
+                continue;
             };
             let (subdirs, dfiles) = Self::parse_dir_listing(&data);
             let prefix = if dpath.is_empty() {
@@ -259,8 +261,8 @@ impl HashFsV1 {
         for kf in KNOWN_FILES {
             if let Some(fe) = self.entries.get_mut(&cityhash64(kf.as_bytes())) {
                 if fe.name.is_none() {
-                    fe.name = Some(kf.to_string());
-                    tree.files.push(kf.to_string());
+                    fe.name = Some((*kf).to_string());
+                    tree.files.push((*kf).to_string());
                 }
             }
         }

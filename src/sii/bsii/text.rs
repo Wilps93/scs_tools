@@ -1,6 +1,6 @@
 //! Writing the textual form.
 //!
-//! Output matches SII_Decrypt's, so results are comparable byte for byte with
+//! Output matches `SII_Decrypt`'s, so results are comparable byte for byte with
 //! the established decoders. Two details are worth stating outright, because
 //! ports of this format get them wrong:
 //!
@@ -19,13 +19,13 @@ fn float(v: f32) -> String {
     if v.is_finite() && v.fract() == 0.0 && v < 1e7 {
         // Widen before formatting: `{}` on an f32 prints the shortest string
         // that round-trips, which is not the exact value the reference writes.
-        format!("{:.0}", v as f64)
+        format!("{:.0}", f64::from(v))
     } else {
         format!("&{:08x}", v.to_bits())
     }
 }
 
-fn bare(b: u8) -> bool {
+const fn bare(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
@@ -156,29 +156,35 @@ pub fn write(file: &BsiiFile<'_>) -> Result<String, Error> {
 
 /// True if this type has a textual representation at all.
 pub fn has_text_format(type_id: u32) -> bool {
-    use ty::*;
-    array_of(type_id).map(has_text_format).unwrap_or_else(|| {
-        matches!(
-            type_id,
-            STRING
-                | ENCODED
-                | FLOAT
-                | VEC2F
-                | VEC3F
-                | VEC4F
-                | PLACEMENT
-                | VEC3I
-                | INT32
-                | UINT32
-                | UINT32_ALT
-                | UINT16
-                | INT64
-                | UINT64
-                | BOOL
-                | ORDINAL
-                | ID
-                | ID_ALT
-                | ID_ALT2
-        )
-    })
+    use ty::{
+        BOOL, ENCODED, FLOAT, ID, ID_ALT, ID_ALT2, INT32, INT64, ORDINAL, PLACEMENT, STRING,
+        UINT16, UINT32, UINT32_ALT, UINT64, VEC2F, VEC3F, VEC3I, VEC4F,
+    };
+    array_of(type_id).map_or_else(
+        || {
+            matches!(
+                type_id,
+                STRING
+                    | ENCODED
+                    | FLOAT
+                    | VEC2F
+                    | VEC3F
+                    | VEC4F
+                    | PLACEMENT
+                    | VEC3I
+                    | INT32
+                    | UINT32
+                    | UINT32_ALT
+                    | UINT16
+                    | INT64
+                    | UINT64
+                    | BOOL
+                    | ORDINAL
+                    | ID
+                    | ID_ALT
+                    | ID_ALT2
+            )
+        },
+        has_text_format,
+    )
 }

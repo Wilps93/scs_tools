@@ -1,10 +1,10 @@
 //! `3nK`-obfuscated SII.
 //!
 //! A six byte header — `u32` signature `0x014B6E33` (`"3nK\x01"`), an unknown
-//! byte and a seed — followed by a payload XORed against a fixed 256 entry key
+//! byte and a seed — followed by a payload XOR-ed against a fixed 256 entry key
 //! table indexed by `(seed + position) & 0xff`.
 //!
-//! Key schedule from TheLazyTomcat/3nK_Transcode.
+//! Key schedule from `TheLazyTomcat/3nK_Transcode`.
 
 pub const MAGIC: &[u8; 4] = b"3nK\x01";
 pub const HEADER_LEN: usize = 6;

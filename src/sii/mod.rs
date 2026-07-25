@@ -33,11 +33,11 @@ pub enum Format {
 impl fmt::Display for Format {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            Format::Text => "text",
-            Format::Bsii => "bsii",
-            Format::Scsc => "scsc",
-            Format::Nk3 => "3nk",
-            Format::Unknown => "unknown",
+            Self::Text => "text",
+            Self::Bsii => "bsii",
+            Self::Scsc => "scsc",
+            Self::Nk3 => "3nk",
+            Self::Unknown => "unknown",
         })
     }
 }
@@ -52,9 +52,9 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Scsc(e) => write!(f, "scsc: {e}"),
-            Error::Bsii(e) => write!(f, "bsii: {e}"),
-            Error::TooDeep(fmt_) => {
+            Self::Scsc(e) => write!(f, "scsc: {e}"),
+            Self::Bsii(e) => write!(f, "bsii: {e}"),
+            Self::TooDeep(fmt_) => {
                 write!(f, "still {fmt_} after {MAX_DEPTH} decoding rounds")
             }
         }
@@ -65,13 +65,13 @@ impl std::error::Error for Error {}
 
 impl From<scsc::Error> for Error {
     fn from(e: scsc::Error) -> Self {
-        Error::Scsc(e)
+        Self::Scsc(e)
     }
 }
 
 impl From<bsii::Error> for Error {
     fn from(e: bsii::Error) -> Self {
-        Error::Bsii(e)
+        Self::Bsii(e)
     }
 }
 
@@ -178,7 +178,7 @@ mod tests {
         let seed = 0x11u8;
         let mut nested = vec![b'3', b'n', b'K', 1, 0, seed];
         nested.extend(nk3::decode(
-            &[vec![b'3', b'n', b'K', 1, 0, seed], data.clone()].concat(),
+            &[vec![b'3', b'n', b'K', 1, 0, seed], data].concat(),
         ));
         // The helper above re-encodes by XORing, which is its own inverse.
         assert_eq!(decode(&nested, false).unwrap(), SPEC_TEXT.as_bytes());

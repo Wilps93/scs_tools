@@ -18,7 +18,7 @@ pub fn archives(dir: &Path) -> Vec<PathBuf> {
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
             p.extension().is_some_and(|e| e.eq_ignore_ascii_case("scs"))
-                && std::fs::metadata(p).map(|m| m.len()).unwrap_or(0) > 0
+                && std::fs::metadata(p).map_or(0, |m| m.len()) > 0
         })
         .collect();
     out.sort();
@@ -81,44 +81,36 @@ pub fn extract_sii(
             let Ok(raw) = archive.read(e.key) else {
                 continue;
             };
-            if !named && !(include_orphans && sii::is_sii(&raw)) {
+            if !named && (!include_orphans || !sii::is_sii(&raw)) {
                 continue;
             }
 
             let format = sii::detect(&raw);
             let data = if matches!(format, sii::Format::Text | sii::Format::Unknown) {
                 raw
+            } else if let Ok(d) = sii::decode(&raw, false) {
+                *summary.decoded.entry(format.to_string()).or_insert(0) += 1;
+                d
             } else {
-                match sii::decode(&raw, false) {
-                    Ok(d) => {
-                        *summary.decoded.entry(format.to_string()).or_insert(0) += 1;
-                        d
-                    }
-                    Err(_) => {
-                        *summary.failed.entry(format.to_string()).or_insert(0) += 1;
-                        raw
-                    }
-                }
+                *summary.failed.entry(format.to_string()).or_insert(0) += 1;
+                raw
             };
 
-            let rel = match &e.name {
-                Some(name) => {
-                    seen.insert(name.clone(), aname.clone());
-                    n_named += 1;
-                    name.clone()
-                }
-                None => {
-                    n_orphan += 1;
-                    let hash = match e.key {
-                        crate::archive::Key::Hash(h) => h,
-                        crate::archive::Key::Index(i) => i as u64,
-                    };
-                    let stem = path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .unwrap_or("archive");
-                    format!("_orphans/{stem}/{hash:016x}.sii")
-                }
+            let rel = if let Some(name) = &e.name {
+                seen.insert(name.clone(), aname.clone());
+                n_named += 1;
+                name.clone()
+            } else {
+                n_orphan += 1;
+                let hash = match e.key {
+                    crate::archive::Key::Hash(h) => h,
+                    crate::archive::Key::Index(i) => i as u64,
+                };
+                let stem = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("archive");
+                format!("_orphans/{stem}/{hash:016x}.sii")
             };
 
             let dest = out_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
@@ -272,17 +264,12 @@ pub fn analyse(corpus: &Path) -> Analysis {
             let format = sii::detect(&raw);
             let text = if matches!(format, sii::Format::Text | sii::Format::Unknown) {
                 raw
+            } else if let Ok(d) = sii::decode(&raw, false) {
+                *out.decoded.entry(format.to_string()).or_insert(0) += 1;
+                d
             } else {
-                match sii::decode(&raw, false) {
-                    Ok(d) => {
-                        *out.decoded.entry(format.to_string()).or_insert(0) += 1;
-                        d
-                    }
-                    Err(_) => {
-                        out.parse_errors += 1;
-                        continue;
-                    }
-                }
+                out.parse_errors += 1;
+                continue;
             };
             analyse_text(&String::from_utf8_lossy(&text), &mut out);
         }

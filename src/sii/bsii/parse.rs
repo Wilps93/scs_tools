@@ -47,46 +47,46 @@ pub enum Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::TooShort => write!(f, "too short to be a BSII file"),
-            Error::BadSignature(got) => write!(
+            Self::TooShort => write!(f, "too short to be a BSII file"),
+            Self::BadSignature(got) => write!(
                 f,
                 "bad signature {:?}, expected {:?}",
                 String::from_utf8_lossy(got),
                 String::from_utf8_lossy(MAGIC)
             ),
-            Error::UnsupportedVersion(v) => {
+            Self::UnsupportedVersion(v) => {
                 write!(
                     f,
                     "unsupported BSII format version {v} (supported: 1, 2, 3)"
                 )
             }
-            Error::Truncated { at, want, left } => {
+            Self::Truncated { at, want, left } => {
                 write!(
                     f,
                     "truncated at offset {at} (want {want} bytes, {left} left)"
                 )
             }
-            Error::LengthOverruns { at, len, left } => write!(
+            Self::LengthOverruns { at, len, left } => write!(
                 f,
                 "length {len} exceeds remaining {left} bytes at offset {at}"
             ),
-            Error::BadCharIndex(i) => write!(f, "bad encoded-string char index {i}"),
-            Error::UnsupportedType { type_id, at } => {
+            Self::BadCharIndex(i) => write!(f, "bad encoded-string char index {i}"),
+            Self::UnsupportedType { type_id, at } => {
                 write!(f, "unsupported value type 0x{type_id:08x} at offset {at}")
             }
-            Error::InvalidStructureBlock => write!(f, "structure block marked invalid"),
-            Error::ReservedStructureId => write!(f, "structure ID 0 is reserved"),
-            Error::DuplicateStructureId(id) => write!(f, "duplicate structure ID {id}"),
-            Error::UndefinedStructure { id, at } => write!(
+            Self::InvalidStructureBlock => write!(f, "structure block marked invalid"),
+            Self::ReservedStructureId => write!(f, "structure ID 0 is reserved"),
+            Self::DuplicateStructureId(id) => write!(f, "duplicate structure ID {id}"),
+            Self::UndefinedStructure { id, at } => write!(
                 f,
                 "data block references undefined structure ID {id} at offset {at}"
             ),
-            Error::NoTerminator => write!(f, "file ends without a terminating structure block"),
-            Error::ValueCountMismatch { name, got, want } => write!(
+            Self::NoTerminator => write!(f, "file ends without a terminating structure block"),
+            Self::ValueCountMismatch { name, got, want } => write!(
                 f,
                 "block of {name:?} has {got} values but the structure defines {want}"
             ),
-            Error::NoTextFormat { type_id, field } => write!(
+            Self::NoTextFormat { type_id, field } => write!(
                 f,
                 "no text format for value type 0x{type_id:02x} (field {field:?})"
             ),
@@ -115,11 +115,11 @@ macro_rules! read_scalar {
 }
 
 impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
+    const fn new(data: &'a [u8]) -> Self {
         Reader { data, off: 0 }
     }
 
-    fn left(&self) -> usize {
+    const fn left(&self) -> usize {
         self.data.len() - self.off
     }
 
@@ -161,7 +161,7 @@ impl<'a> Reader<'a> {
 
     fn floats<const N: usize>(&mut self) -> Result<[f32; N], Error> {
         let mut out = [0f32; N];
-        for slot in out.iter_mut() {
+        for slot in &mut out {
             *slot = self.f32_()?;
         }
         Ok(out)

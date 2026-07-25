@@ -14,6 +14,62 @@ keywords = ["ets2", "scs", "hashfs", "sii", "gdeflate"]
 categories = ["filesystem", "parser-implementations", "compression"]
 exclude = ["/vendor", "/.cargo"]
 
+# Which lints this crate is held to.  Recorded here rather than left to
+# whoever runs clippy, so "it is clean" means the same thing for everyone.
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+
+# Deliberate exceptions, each with a reason.  Anything not listed here is
+# expected to be clean.
+#
+# The binary formats this crate reads are defined in terms of fixed-width
+# fields, so converting between them is the work, not a smell.  Every such
+# cast is either widening, or bounded by a check next to it (see
+# MAX_ENTRY_SIZE, MAX_NAME_LEN, and the 24-bit size fields in FORMAT.md).
+cast_possible_truncation = "allow"
+cast_possible_wrap = "allow"
+cast_precision_loss = "allow"
+cast_sign_loss = "allow"
+# Callers here are the CLI and the tests; a dropped return value is not a bug
+# worth 40 attributes.
+must_use_candidate = "allow"
+# Errors are described by the Error enums, which are exhaustive and printed
+# in full.  Repeating them per function would go stale.
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+# `if let ... else` reads better than `map_or` when the branches are long,
+# which here they usually are.
+option_if_let_else = "allow"
+# The GDeflate decoder mirrors NVIDIA's reference structure on purpose; the
+# duplication it flags is what makes the two comparable.
+branches_sharing_code = "allow"
+# Flagged on a read_exact whose buffer is resized on the line above it.
+read_zero_byte_vec = "allow"
+# Its autofix rewrites `|n| n.get()` to `std::num::NonZero::get`, which is
+# only stable from 1.79 and so breaks the MSRV above.
+redundant_closure_for_method_calls = "allow"
+# CityHash's constants and the test vectors are transcribed from the
+# reference implementation; regrouping their digits would make them harder
+# to compare against it.
+unreadable_literal = "allow"
+# The float comparisons are in tests, checking exact expected values.
+float_cmp = "allow"
+# Reborrowing through an already-mutable slot, in the packer's hot loop.
+mut_mut = "allow"
+# The guard is taken after the deflate, not around it; see compress_all.
+significant_drop_tightening = "allow"
+# Format parsers are linear by nature: splitting parse() into fragments
+# would scatter a single specification across several functions.
+too_many_lines = "allow"
+# Helper fns are declared next to their only use on purpose.
+items_after_statements = "allow"
+# Distinct cases that happen to share a result read better spelled out.
+match_same_arms = "allow"
+# Fires on a name already lowercased on the line above.
+case_sensitive_file_extension_comparisons = "allow"
+
 [dependencies]
 # Kept deliberately small: AES and zlib are the only things worth not writing
 # by hand, and both are pure Rust with no C toolchain involved.

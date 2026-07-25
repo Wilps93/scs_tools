@@ -16,7 +16,7 @@
 //! Version 1 differs from 2/3 only in value types `0x19` / `0x1A`, which hold
 //! 7 plain floats there and 8 with two packed bias values here.
 //!
-//! Spec: TheLazyTomcat/SII_Decrypt, `Documents/Binary SII - {Format,Types}.txt`.
+//! Spec: `TheLazyTomcat/SII_Decrypt`, `Documents/Binary SII - {Format,Types}.txt`.
 
 mod parse;
 mod text;
@@ -73,8 +73,13 @@ pub mod ty {
 }
 
 /// For an array type, the element type it is an array of.
-pub fn array_of(type_id: u32) -> Option<u32> {
-    use ty::*;
+pub const fn array_of(type_id: u32) -> Option<u32> {
+    use ty::{
+        BOOL, BOOL_ARRAY, ENCODED, ENCODED_ARRAY, FLOAT, FLOAT_ARRAY, ID, ID_ARRAY, ID_ARRAY_ALT,
+        INT32, INT32_ARRAY, INT64, INT64_ARRAY, PLACEMENT, PLACEMENT_ARRAY, STRING, STRING_ARRAY,
+        UINT16, UINT16_ARRAY, UINT32, UINT32_ARRAY, UINT64, UINT64_ARRAY, VEC3F, VEC3F_ARRAY,
+        VEC3I, VEC3I_ARRAY, VEC4F, VEC4F_ARRAY,
+    };
     Some(match type_id {
         STRING_ARRAY => STRING,
         ENCODED_ARRAY => ENCODED,
@@ -104,10 +109,10 @@ pub enum Id {
 impl fmt::Display for Id {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Id::Named(parts) if parts.is_empty() => f.write_str("null"),
-            Id::Named(parts) => f.write_str(&parts.join(".")),
-            Id::Nameless(0) => f.write_str("_nameless.0"),
-            Id::Nameless(value) => {
+            Self::Named(parts) if parts.is_empty() => f.write_str("null"),
+            Self::Named(parts) => f.write_str(&parts.join(".")),
+            Self::Nameless(0) => f.write_str("_nameless.0"),
+            Self::Nameless(value) => {
                 // Most significant non-zero 16-bit group unpadded, rest padded.
                 let mut groups = Vec::new();
                 let mut v = *value;
@@ -148,7 +153,7 @@ pub enum Value<'a> {
     Bool(bool),
     Ordinal(u32),
     Id(Id),
-    Array(Vec<Value<'a>>),
+    Array(Vec<Self>),
 }
 
 impl Value<'_> {
