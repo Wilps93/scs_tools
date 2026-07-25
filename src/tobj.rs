@@ -23,7 +23,7 @@
 //! Producing a standard `.dds` means un-padding that back to tight rows and
 //! writing `DDS_HEADER` + `DDS_HEADER_DXT10`. Geometry and texel bytes are
 //! exact. The DXGI sub-variant among formats sharing a block size is
-//! SCS-internal and not fully derivable from the metadata, so [`FORMAT_CODE`]
+//! SCS-internal and not fully derivable from the metadata, so [`format_code`]
 //! carries what has been identified and the block size decides the rest.
 
 use std::fmt::Write as _;

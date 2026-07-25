@@ -34,11 +34,16 @@ pub const COMP_ZLIB: u8 = 0x10;
 /// Both size fields in a v2 data part are 24 bits wide.
 pub const MAX_ENTRY_SIZE: usize = 0xFF_FFFF;
 
+/// A directory listing stores each name's length in one byte.
+pub const MAX_NAME_LEN: usize = u8::MAX as usize;
+
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
     NotADirectory(String),
     TooLarge { name: String, size: usize },
+    NameTooLong { name: String, len: usize },
+    TooManyEntries { dir: String, count: usize },
 }
 
 impl fmt::Display for Error {
@@ -50,6 +55,16 @@ impl fmt::Display for Error {
                 f,
                 "entry {name:?} is {size} bytes, over the {MAX_ENTRY_SIZE} \
                  limit of the 24-bit v2 size fields"
+            ),
+            Error::NameTooLong { name, len } => write!(
+                f,
+                "name {name:?} is {len} bytes, over the {MAX_NAME_LEN} a \
+                 directory listing can record"
+            ),
+            Error::TooManyEntries { dir, count } => write!(
+                f,
+                "directory {dir:?} holds {count} entries, more than a listing \
+                 can count"
             ),
         }
     }
@@ -146,7 +161,12 @@ fn collect(root: &Path) -> Result<(FileMap, DirMap), Error> {
 
 /// Serialise a v2 directory listing: `u32 count`, `u8 name_len[count]`, names.
 /// Subdirectory names carry a leading `/`.
-fn dir_listing(children: &DirChildren) -> Vec<u8> {
+///
+/// The length is a single byte, so a name over [`MAX_NAME_LEN`] cannot be
+/// represented at all. Truncating it would produce an archive that reads back
+/// with every following name in that directory shifted, so this refuses
+/// instead.
+fn dir_listing(dir: &str, children: &DirChildren) -> Result<Vec<u8>, Error> {
     let items: Vec<String> = children
         .subdirs
         .iter()
@@ -154,14 +174,24 @@ fn dir_listing(children: &DirChildren) -> Vec<u8> {
         .chain(children.files.iter().cloned())
         .collect();
     let mut out = Vec::new();
-    out.extend_from_slice(&(items.len() as u32).to_le_bytes());
+    out.extend_from_slice(
+        &u32::try_from(items.len())
+            .map_err(|_| Error::TooManyEntries {
+                dir: dir.to_string(),
+                count: items.len(),
+            })?
+            .to_le_bytes(),
+    );
     for item in &items {
-        out.push(item.len() as u8);
+        out.push(u8::try_from(item.len()).map_err(|_| Error::NameTooLong {
+            name: item.trim_start_matches('/').to_string(),
+            len: item.len(),
+        })?);
     }
     for item in &items {
         out.extend_from_slice(item.as_bytes());
     }
-    out
+    Ok(out)
 }
 
 struct Staged {
@@ -192,7 +222,7 @@ pub fn create(archive_path: &Path, root: &Path, compress: bool) -> Result<Summar
             flags1: 1,
             kind: KIND_DIR,
             usize_bytes: 0,
-            stored: dir_listing(kids),
+            stored: dir_listing(dpath, kids)?,
             comp: COMP_NONE,
             offset: 0,
             pad: 0,
@@ -420,7 +450,7 @@ mod tests {
         let mut c = DirChildren::default();
         c.subdirs.insert("def".into());
         c.files.insert("version.txt".into());
-        let out = dir_listing(&c);
+        let out = dir_listing("", &c).expect("short names always fit");
         assert_eq!(u32::from_le_bytes(out[..4].try_into().unwrap()), 2);
         assert_eq!(&out[4..6], &[4, 11]); // "/def", "version.txt"
         assert_eq!(&out[6..], b"/defversion.txt");
@@ -511,6 +541,37 @@ mod tests {
             fs::read(src.join("def/city/f000.sii")).unwrap()
         );
 
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A directory listing records each name's length in one byte, so a longer
+    /// name cannot be written.  Truncating it silently produced an archive
+    /// whose listing decoded with every later name in that directory shifted,
+    /// which is far worse than refusing.
+    #[test]
+    fn refuses_a_name_longer_than_a_listing_can_record() {
+        let base = std::env::temp_dir().join("scs_tool_writer_longname");
+        let _ = fs::remove_dir_all(&base);
+        let src = base.join("src");
+        fs::create_dir_all(&src).unwrap();
+
+        // 255 bytes is the longest a listing can describe; 256 is not.
+        let ok_name = format!("{}.sii", "a".repeat(MAX_NAME_LEN - 4));
+        assert_eq!(ok_name.len(), MAX_NAME_LEN);
+        fs::write(src.join(&ok_name), b"fits").unwrap();
+        create(&base.join("ok.scs"), &src, true).expect("255 bytes must pack");
+
+        let long_name = format!("{}.sii", "a".repeat(MAX_NAME_LEN - 3));
+        assert_eq!(long_name.len(), MAX_NAME_LEN + 1);
+        // Some filesystems reject the name themselves; only assert our own
+        // behaviour when the write actually succeeded.
+        if fs::write(src.join(&long_name), b"does not fit").is_ok() {
+            match create(&base.join("long.scs"), &src, true) {
+                Err(Error::NameTooLong { len, .. }) => assert_eq!(len, MAX_NAME_LEN + 1),
+                Err(e) => panic!("expected NameTooLong, got {e}"),
+                Ok(_) => panic!("a 256-byte name cannot be represented but was accepted"),
+            }
+        }
         let _ = fs::remove_dir_all(&base);
     }
 

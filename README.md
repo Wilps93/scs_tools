@@ -177,7 +177,14 @@ SCS_GAME_DIR=/path/to/game cargo test --release
 
 cargo clippy --all-targets    # clean
 cargo fmt --check             # clean
+cargo doc --no-deps           # clean
+cargo +1.74 check             # the declared MSRV really does build
 ```
+
+The debug build keeps arithmetic overflow checks that the release build drops,
+so it is worth pointing at real data occasionally: `cargo build` then
+`./target/debug/scs_tool digest <archive.scs>`. On a 4,662-entry
+texture-heavy archive it finds none and produces output identical to release.
 
 | Suite | What it needs | Covers |
 |-------|---------------|--------|
