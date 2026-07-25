@@ -27,7 +27,7 @@ strings for files directly. Instead:
 
 The hash function is **CityHash64**, in the exact variant shipped with
 `String::CityHash` ≤ 0.10 (Google CityHash circa 2011). Newer CityHash releases
-changed the algorithm and will **not** match — see [`cityhash.py`](cityhash.py).
+changed the algorithm and will **not** match — see [`src/cityhash.rs`](src/cityhash.rs).
 The hash is taken over the raw path bytes with **no leading slash** and
 **forward slashes**; the archive **root directory** is the empty string `""`.
 
@@ -158,7 +158,7 @@ Each page is DEFLATE, but:
   * offset symbols **30 and 31** exist — base 32769 / 49153, 14 extra bits each
     — allowing 64 KiB back-references.
 
-The pure-Python decoder in [`gdeflate.py`](gdeflate.py) is a faithful port of
+The decoder in [`src/gdeflate.rs`](src/gdeflate.rs) is a faithful port of
 NVIDIA's libdeflate (gdeflate branch) and was validated **byte-for-byte against
 the compiled reference** on real textures from this game.
 
@@ -220,7 +220,7 @@ ones to noise):
 Unknown codes fall back to a block-size default (16-byte→BC7, 8-byte→BC1,
 4bpp→RGBA8, 1bpp→R8). Reconstructed DDS files open in standard viewers (verified
 with Pillow). A matching **`.tobj` descriptor** (40-byte header + texture path,
-per ConverterPIX) is written alongside. See [`tobj.py`](tobj.py).
+per ConverterPIX) is written alongside. See [`src/tobj.rs`](src/tobj.rs).
 
 ## 6. Recovering file names (the directory tree)
 
@@ -263,7 +263,7 @@ by hash, under `_orphans/<hash>.<sniffed-ext>`.
 6. To extract: seek `offset`, read `zsize`, decompress (store / zlib / GDeflate),
    verify `usize`, write to the resolved path.
 
-See [`hashfs2.py`](hashfs2.py) for the reference reader and [`scs.py`](scs.py)
+See [`src/hashfs2.rs`](src/hashfs2.rs) for the reference reader and [`src/bin/scs_tool.rs`](src/bin/scs_tool.rs)
 for the CLI.
 
 ---
@@ -273,7 +273,7 @@ for the CLI.
 The tool auto-detects the container from the header (`open_archive`). Older
 `.scs` mods use one of:
 
-**HashFS v1** — [`hashfs1.py`](hashfs1.py):
+**HashFS v1** — [`src/hashfs1.rs`](src/hashfs1.rs):
 
 * Header (20 bytes): `magic "SCS#"`, `u16 version=1`, `u16 salt`,
   `char[4] "CITY"`, `u32 entry_count`, `u32 entry_offset`.
@@ -285,7 +285,7 @@ The tool auto-detects the container from the header (`open_archive`). Older
   `*` is a subdirectory (strip `*`), otherwise a file. (v2 uses a binary
   listing; §6.) In v1, `.tobj` and `.dds` are stored as ordinary separate files.
 
-**ZIP** — a standard zip archive (magic `PK`), read via Python's `zipfile`.
+**ZIP** — a standard zip archive (magic `PK`), read by [`src/zip.rs`](src/zip.rs).
 
 ---
 
@@ -294,14 +294,14 @@ The tool auto-detects the container from the header (`open_archive`). Older
 A `.sii` file holds serialised *units*. It comes in four shapes, told apart by
 the first bytes, and they nest: an `ScsC` file decrypts to text **or** to
 `BSII`, and either may itself be `3nK`-encoded.
-[`sii.py`](sii.py) sniffs and unwraps until textual `SiiNunit` is left.
+[`src/sii/mod.rs`](src/sii/mod.rs) sniffs and unwraps until textual `SiiNunit` is left.
 
 | Magic | Format | Module |
 |-------|--------|--------|
 | `SiiNunit` | plain text | — |
-| `3nK\x01`  | XOR-obfuscated text | [`sii3nk.py`](sii3nk.py) |
-| `ScsC`     | AES-256-CBC + zlib | [`scsc.py`](scsc.py), [`aes.py`](aes.py) |
-| `BSII`     | binary serialisation | [`bsii.py`](bsii.py) |
+| `3nK\x01`  | XOR-obfuscated text | [`src/sii/nk3.rs`](src/sii/nk3.rs) |
+| `ScsC`     | AES-256-CBC + zlib | [`src/sii/scsc.rs`](src/sii/scsc.rs) |
+| `BSII`     | binary serialisation | [`src/sii/bsii/`](src/sii/bsii/) |
 
 ### 9.1 `3nK`
 

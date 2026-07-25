@@ -1,10 +1,3 @@
-# Python
-__pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
-venv/
-
 # Native build artifacts (build locally from native/, see native/README.md)
 *.dll
 *.so
@@ -14,10 +7,8 @@ venv/
 *.obj
 *.o
 
-# PyInstaller build artifacts (build the exe with `python build_exe.py`)
-/build/
-/dist/
-*.spec
+# Build artifacts
+/target/
 *.exe
 
 # Extraction output / scratch
@@ -27,6 +18,7 @@ venv/
 
 # Unrelated third-party content that happens to sit in this folder
 scs_sdk_*/
+conversion_tools_*/
 gh.zip
 
 # Editor / OS
@@ -35,9 +27,7 @@ gh.zip
 .DS_Store
 Thumbs.db
 
-# Rust
-/rust/target/
 # Vendored crates: a local workaround for unreliable crates.io access here,
 # not part of the project.  A networked `cargo build` needs neither.
-/rust/vendor/
-/rust/.cargo/config.toml
+/vendor/
+/.cargo/config.toml

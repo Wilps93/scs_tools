@@ -3,10 +3,10 @@
 //!
 //! The on-disk formats are documented in `FORMAT.md` at the repository root.
 //!
-//! This is a Rust port of the Python implementation that lives alongside it.
-//! While the port is in progress the two are cross-checked against each other:
-//! `tests/conformance.rs` runs both over the same corpora and requires
-//! byte-identical output.
+//! Originally a Python implementation; rewritten in Rust, which is now the
+//! only implementation.
+//! `tests/` exercises it against real archives from a game installation.
+
 
 pub mod archive;
 pub mod cityhash;
