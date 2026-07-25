@@ -117,6 +117,17 @@ def company_id(value):
     return strip_prefix(value, COMPANY_PREFIX).split(".")[0]
 
 
+def _top(counts, n=10):
+    """The `n` most frequent keys, ties broken by name.
+
+    `Counter.most_common` breaks ties by insertion order, which here means the
+    order deliveries happen to appear in the log -- so two runs over different
+    saves with the same totals would rank differently.  Sorting the tie makes
+    the output depend only on the data.
+    """
+    return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+
+
 class Save:
     """The parts of a save game this module understands."""
 
@@ -153,8 +164,8 @@ class Save:
             "unique_companies": sorted(company_jobs),
             "job_type_breakdown": dict(sorted(jobs.items())),
             "brand_distance_km": dict(sorted(brand_km.items())),
-            "top_cargos": cargo_jobs.most_common(10),
-            "top_companies": company_jobs.most_common(10),
+            "top_cargos": _top(cargo_jobs),
+            "top_companies": _top(company_jobs),
         }
         if cargo_meta:
             body = collections.Counter()

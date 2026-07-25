@@ -19,6 +19,14 @@ Commands
   info <archive.scs>         Header and entry statistics.
   list <archive.scs>         Resolved file paths, one per line.
   cat <archive.scs> <path>   One file's decompressed bytes to stdout.
+  extract <archive.scs> [dir]
+                             Unpack every entry.  Textures become .dds plus a
+                             .tobj; encoded SII becomes text.  [--raw-tobj]
+                             [--raw-sii]
+  create <archive.scs> <dir> Pack a directory into a HashFS v2 archive.
+                             [--nocompress]
+  save <game.sii>            Summarise a save game's delivery log.
+                             [--game DIR] [--json] [--deliveries]
   digest <archive.scs>       For every entry: hash, size, CityHash64 of the
                              decompressed payload, name.  Exercises the whole
                              read path and is what the conformance check
@@ -41,6 +49,55 @@ fn main() -> ExitCode {
         ["list", archive] => cmd_list(archive),
         ["cat", archive, path] => cmd_cat(archive, path),
         ["digest", archive] => cmd_digest(archive),
+        ["create", rest @ ..] if !rest.is_empty() => {
+            let compress = !rest.contains(&"--nocompress");
+            let positional: Vec<&str> =
+                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            match positional.as_slice() {
+                [archive, src] => cmd_create(archive, src, compress),
+                _ => {
+                    eprintln!("error: create takes an archive path and a source directory");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        ["save", rest @ ..] if !rest.is_empty() => {
+            let json = rest.contains(&"--json");
+            let list = rest.contains(&"--deliveries");
+            let mut game = None;
+            let mut positional = Vec::new();
+            let mut it = rest.iter().copied();
+            while let Some(a) = it.next() {
+                match a {
+                    "--game" => game = it.next(),
+                    _ if a.starts_with("--") => {}
+                    _ => positional.push(a),
+                }
+            }
+            match positional.as_slice() {
+                [file] => cmd_save(file, game, json, list),
+                _ => {
+                    eprintln!("error: save takes one save file");
+                    ExitCode::from(2)
+                }
+            }
+        }
+        ["extract", rest @ ..] if !rest.is_empty() => {
+            let raw_tobj = rest.contains(&"--raw-tobj");
+            let raw_sii = rest.contains(&"--raw-sii") || rest.contains(&"--raw-3nk");
+            let positional: Vec<&str> =
+                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            match positional.as_slice() {
+                [archive] => cmd_extract(archive, None, ExtractOptions { raw_tobj, raw_sii }),
+                [archive, out] => {
+                    cmd_extract(archive, Some(out), ExtractOptions { raw_tobj, raw_sii })
+                }
+                _ => {
+                    eprintln!("error: extract takes an archive and an optional output directory");
+                    ExitCode::from(2)
+                }
+            }
+        }
         _ => {
             eprintln!("error: unrecognised arguments\n\n{USAGE}");
             ExitCode::from(2)
@@ -204,6 +261,237 @@ fn cmd_digest(archive: &str) -> ExitCode {
     }
     if failures > 0 {
         eprintln!("{failures} entries failed to read");
+    }
+    ExitCode::SUCCESS
+}
+
+/// Guess an extension from magic bytes, used only for unnamed orphans.
+fn sniff_ext(data: &[u8]) -> &'static str {
+    let starts = |m: &[u8]| data.len() >= m.len() && &data[..m.len()] == m;
+    if starts(b"SiiNunit") {
+        return ".sii";
+    }
+    if starts(b"SCS#") {
+        return ".scs";
+    }
+    if starts(b"DDS ") {
+        return ".dds";
+    }
+    if starts(b"PK\x03\x04") {
+        return ".zip";
+    }
+    if starts(b"\x89PNG") {
+        return ".png";
+    }
+    if starts(b"\xff\xd8\xff") {
+        return ".jpg";
+    }
+    if starts(b"OggS") {
+        return ".ogg";
+    }
+    if starts(b"RIFF") {
+        return ".wav";
+    }
+    if sii::is_sii(data) {
+        return ".sii";
+    }
+    if starts(b"\x01\xab\x00\x00") || starts(b"\x02\xab\x00\x00") {
+        return ".pmg";
+    }
+    let head = &data[..data.len().min(64)];
+    if !head.is_empty()
+        && head
+            .iter()
+            .all(|&b| (9..127).contains(&b) || b == 10 || b == 13)
+    {
+        return ".txt";
+    }
+    ".bin"
+}
+
+struct ExtractOptions {
+    raw_tobj: bool,
+    raw_sii: bool,
+}
+
+fn write_out(root: &std::path::Path, rel: &str, data: &[u8]) -> std::io::Result<()> {
+    let dest = root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(dest, data)
+}
+
+fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> ExitCode {
+    let mut a = match open(archive) {
+        Ok(a) => a,
+        Err(code) => return code,
+    };
+    let default_dir = format!(
+        "{}_extracted",
+        std::path::Path::new(archive)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("archive")
+    );
+    let root = std::path::Path::new(out_dir.unwrap_or(&default_dir)).to_path_buf();
+
+    a.build_tree();
+    let (mut ok, mut errors, mut orphans, mut dds, mut decoded) = (0usize, 0usize, 0usize, 0usize, 0usize);
+    let mut total = 0usize;
+
+    for e in a.entries() {
+        if e.is_dir {
+            continue;
+        }
+        let hash = match e.key {
+            scs_tool::archive::Key::Hash(h) => h,
+            scs_tool::archive::Key::Index(i) => i as u64,
+        };
+        let mut data = match a.read(e.key) {
+            Ok(d) => d,
+            Err(err) => {
+                eprintln!("ERROR {hash:016x}: {err}");
+                errors += 1;
+                continue;
+            }
+        };
+
+        // Encoded SII (3nK / ScsC / BSII) becomes text; anything we cannot
+        // decode is written as it came rather than skipped.
+        if !opts.raw_sii && !matches!(sii::detect(&data), sii::Format::Text | sii::Format::Unknown) {
+            match sii::decode(&data, false) {
+                Ok(d) => {
+                    data = d;
+                    decoded += 1;
+                }
+                Err(err) => eprintln!(
+                    "WARN  {}: {err}",
+                    e.name.clone().unwrap_or_else(|| format!("{hash:016x}"))
+                ),
+            }
+        }
+
+        // A tobj entry becomes a standard .dds plus a .tobj that references it.
+        if e.is_tobj && !opts.raw_tobj {
+            if let (Some(rel), Some(img)) = (e.name.clone(), a.image_header(e.key)) {
+                if let Some(mut meta) = scs_tool::tobj::parse_image_meta(&img) {
+                    if !data.is_empty() && scs_tool::tobj::detect_format(&mut meta, data.len()) {
+                        let dds_rel = scs_tool::tobj::dds_path_for(&rel);
+                        let dds_bytes =
+                            scs_tool::tobj::write_dds(&meta, &scs_tool::tobj::untile(&data, &meta));
+                        let sidecar = scs_tool::tobj::write_tobj(&meta, &format!("/{dds_rel}"));
+                        if let Err(err) = write_out(&root, &dds_rel, &dds_bytes)
+                            .and_then(|()| write_out(&root, &rel, &sidecar))
+                        {
+                            eprintln!("ERROR {rel}: {err}");
+                            errors += 1;
+                            continue;
+                        }
+                        ok += 1;
+                        dds += 1;
+                        total += dds_bytes.len() + sidecar.len();
+                        continue;
+                    }
+                }
+            }
+        }
+
+        let rel = match &e.name {
+            Some(n) => n.clone(),
+            None => {
+                orphans += 1;
+                format!("_orphans/{hash:016x}{}", sniff_ext(&data))
+            }
+        };
+        if let Err(err) = write_out(&root, &rel, &data) {
+            eprintln!("ERROR {rel}: {err}");
+            errors += 1;
+            continue;
+        }
+        ok += 1;
+        total += data.len();
+    }
+
+    println!("extracted {ok} files ({total} bytes) to {}", root.display());
+    if dds > 0 {
+        println!("  ({dds} textures reconstructed as .dds)");
+    }
+    if decoded > 0 {
+        println!("  ({decoded} encoded SII files decoded to text)");
+    }
+    if orphans > 0 {
+        println!("  ({orphans} unnamed orphans under _orphans/)");
+    }
+    if errors > 0 {
+        println!("  ({errors} errors)");
+    }
+    ExitCode::SUCCESS
+}
+
+fn cmd_create(archive: &str, src: &str, compress: bool) -> ExitCode {
+    let started = std::time::Instant::now();
+    match scs_tool::writer::create(
+        std::path::Path::new(archive),
+        std::path::Path::new(src),
+        compress,
+    ) {
+        Ok(summary) => {
+            let size = std::fs::metadata(archive).map(|m| m.len()).unwrap_or(0);
+            println!(
+                "created {archive}  ({} files, {} entries, {size} bytes) in {:.1}s{}",
+                summary.files,
+                summary.entries,
+                started.elapsed().as_secs_f64(),
+                if compress { "" } else { "  [nocompress]" }
+            );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn cmd_save(file: &str, game: Option<&str>, json: bool, list: bool) -> ExitCode {
+    let data = match read(file) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    let save = match scs_tool::ets2::load(&data) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let meta = game.map(|dir| {
+        eprintln!("reading cargo definitions from {dir} ...");
+        let m = scs_tool::ets2::cargo_metadata(std::path::Path::new(dir));
+        eprintln!("  {} cargo definitions", m.len());
+        m
+    });
+    if list {
+        for d in &save.deliveries {
+            println!(
+                "{:6} km  {:>12}  {:24} {} -> {}  [{}] {}",
+                d.distance_km,
+                scs_tool::ets2::thousands_f(d.revenue),
+                d.cargo_id(),
+                d.source_id(),
+                d.destination_id(),
+                d.job_type,
+                d.brand()
+            );
+        }
+        return ExitCode::SUCCESS;
+    }
+    let stats = save.analytics(meta.as_ref());
+    if json {
+        println!("{}", scs_tool::ets2::to_json(&stats));
+    } else {
+        print!("{}", scs_tool::ets2::format_report(&stats));
     }
     ExitCode::SUCCESS
 }

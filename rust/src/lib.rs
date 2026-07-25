@@ -10,10 +10,13 @@
 
 pub mod archive;
 pub mod cityhash;
+pub mod ets2;
 pub mod gdeflate;
 pub mod hashfs1;
 pub mod hashfs2;
 pub mod sii;
+pub mod tobj;
+pub mod writer;
 pub mod zip;
 
 pub use archive::Archive;
