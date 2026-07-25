@@ -64,6 +64,10 @@ pub enum Error {
         magic: u8,
     },
     UnexpectedTileSizeIndex(u32),
+    BadLastTileSize {
+        size: usize,
+        tiles: usize,
+    },
     OutOfInput {
         at: usize,
     },
@@ -90,6 +94,10 @@ impl fmt::Display for Error {
                 write!(f, "bad tile stream header id={id:#x} magic={magic:#x}")
             }
             Error::UnexpectedTileSizeIndex(i) => write!(f, "unexpected tileSizeIdx {i}"),
+            Error::BadLastTileSize { size, tiles } => write!(
+                f,
+                "lastTileSize {size} is impossible for {tiles} tiles of {DEFAULT_TILE_SIZE} bytes"
+            ),
             Error::OutOfInput { at } => write!(f, "ran out of input at offset {at}"),
             Error::OutputOverflow(what) => write!(f, "output overflow ({what})"),
             Error::MatchBeforeStart(what) => write!(f, "match offset before start ({what})"),
@@ -534,6 +542,16 @@ pub fn parse_tile_stream(data: &[u8]) -> Result<TileStream, Error> {
     let last_tile_size = ((bitfield >> 2) & 0x3FFFF) as usize;
     if tile_size_idx != 1 {
         return Err(Error::UnexpectedTileSizeIndex(tile_size_idx));
+    }
+    // `lastTileSize` is an 18-bit field, so it can hold values a 64 KiB tile
+    // cannot produce, and it is meaningless without a tile to apply it to.
+    // Both cases underflow the subtraction below, which in a release build
+    // would wrap to a huge `total` and a doomed allocation.
+    if last_tile_size > DEFAULT_TILE_SIZE || (last_tile_size != 0 && num_tiles == 0) {
+        return Err(Error::BadLastTileSize {
+            size: last_tile_size,
+            tiles: num_tiles,
+        });
     }
     let mut total = num_tiles * DEFAULT_TILE_SIZE;
     if last_tile_size != 0 {

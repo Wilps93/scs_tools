@@ -160,6 +160,12 @@ This implementation was validated against ground truth, not just "it runs".
 * **The whole installation** — every archive read end to end: **716,047
   entries across 115 archives, 40.4 GB, zero errors**, in about three minutes.
   Each payload is decompressed and its size checked against the index.
+* **Malformed input** — every parser reads bytes it did not write, so
+  [`tests/malformed_input.rs`](tests/malformed_input.rs) feeds each of them
+  truncations, single-bit flips, headers with nothing behind them, and length
+  fields claiming more than the file holds. All must return an error; a panic
+  is a bug even on garbage, because a tool that aborts on one bad archive
+  cannot sweep an installation.
 * **HashFS v1 / ZIP** — neither appears in a modern installation, so
   [`tests/synthetic_archives.rs`](tests/synthetic_archives.rs) builds both by
   hand from the specification (not with this crate's writer, which could share
@@ -190,6 +196,7 @@ texture-heavy archive it finds none and produces output identical to release.
 |-------|---------------|--------|
 | unit tests (49) | nothing | formats, tables, encodings, edge cases |
 | [`synthetic_archives.rs`](tests/synthetic_archives.rs) (4) | nothing | HashFS v1 and ZIP, built from the spec |
+| [`malformed_input.rs`](tests/malformed_input.rs) (6) | nothing | truncated, corrupted and hostile input reaching every parser |
 | [`real_archives.rs`](tests/real_archives.rs) (7) | a game install, and a profile if present | HashFS v2 at scale, CityHash, GDeflate, tobj, and `ScsC` saves |
 | doc example + [`readme_example.rs`](tests/readme_example.rs) | nothing | the code in this file still compiles |
 
