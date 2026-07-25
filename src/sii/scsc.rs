@@ -48,7 +48,10 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::TooShort { len } => {
-                write!(f, "too short for an ScsC header ({len} < {HEADER_LEN} bytes)")
+                write!(
+                    f,
+                    "too short for an ScsC header ({len} < {HEADER_LEN} bytes)"
+                )
             }
             Error::BadSignature(got) => write!(
                 f,
@@ -56,10 +59,9 @@ impl fmt::Display for Error {
                 String::from_utf8_lossy(got),
                 String::from_utf8_lossy(MAGIC)
             ),
-            Error::RaggedCiphertext { len } => write!(
-                f,
-                "ciphertext is {len} bytes, not a multiple of {BLOCK}"
-            ),
+            Error::RaggedCiphertext { len } => {
+                write!(f, "ciphertext is {len} bytes, not a multiple of {BLOCK}")
+            }
             Error::Empty => write!(f, "ScsC file has no payload"),
             Error::Decrypt => write!(f, "payload did not decrypt"),
             Error::Decompress(why) => write!(

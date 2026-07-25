@@ -194,7 +194,8 @@ pub fn value_type(v: &str) -> &'static str {
         return "tuple";
     }
     let body = v.strip_prefix(['-', '+']).unwrap_or(v);
-    if body.starts_with("0x") && body.len() > 2 && body[2..].chars().all(|c| c.is_ascii_hexdigit()) {
+    if body.starts_with("0x") && body.len() > 2 && body[2..].chars().all(|c| c.is_ascii_hexdigit())
+    {
         return "int_hex";
     }
     if !body.is_empty() && body.chars().all(|c| c.is_ascii_digit()) {
@@ -233,7 +234,9 @@ fn strip_comment(line: &str) -> &str {
 
 fn is_ident(s: &str) -> bool {
     !s.is_empty()
-        && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && s.chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
         && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 

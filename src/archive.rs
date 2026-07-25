@@ -206,9 +206,7 @@ impl Archive {
     /// The tobj image part header for an entry, when the container has one.
     pub fn image_header(&self, key: Key) -> Option<Vec<u8>> {
         match (self, key) {
-            (Archive::V2(a), Key::Hash(h)) => {
-                a.entries.get(&h)?.image_header().map(|s| s.to_vec())
-            }
+            (Archive::V2(a), Key::Hash(h)) => a.entries.get(&h)?.image_header().map(|s| s.to_vec()),
             _ => None,
         }
     }

@@ -211,7 +211,10 @@ impl HashFsV1 {
     pub fn build_tree(&mut self) -> Tree {
         let mut roots: Vec<String> = DEFAULT_ROOTS.iter().map(|s| s.to_string()).collect();
         if let Some(stem) = self.path.file_stem().and_then(|s| s.to_str()) {
-            for cand in [stem.to_string(), stem.rsplit('_').next().unwrap_or(stem).to_string()] {
+            for cand in [
+                stem.to_string(),
+                stem.rsplit('_').next().unwrap_or(stem).to_string(),
+            ] {
                 if !cand.is_empty() && !roots.contains(&cand) {
                     roots.push(cand);
                 }

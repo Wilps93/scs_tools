@@ -10,17 +10,38 @@ pub enum Error {
     TooShort,
     BadSignature([u8; 4]),
     UnsupportedVersion(u32),
-    Truncated { at: usize, want: usize, left: usize },
-    LengthOverruns { at: usize, len: u32, left: usize },
+    Truncated {
+        at: usize,
+        want: usize,
+        left: usize,
+    },
+    LengthOverruns {
+        at: usize,
+        len: u32,
+        left: usize,
+    },
     BadCharIndex(u64),
-    UnsupportedType { type_id: u32, at: usize },
+    UnsupportedType {
+        type_id: u32,
+        at: usize,
+    },
     InvalidStructureBlock,
     ReservedStructureId,
     DuplicateStructureId(u32),
-    UndefinedStructure { id: u32, at: usize },
+    UndefinedStructure {
+        id: u32,
+        at: usize,
+    },
     NoTerminator,
-    ValueCountMismatch { name: String, got: usize, want: usize },
-    NoTextFormat { type_id: u32, field: String },
+    ValueCountMismatch {
+        name: String,
+        got: usize,
+        want: usize,
+    },
+    NoTextFormat {
+        type_id: u32,
+        field: String,
+    },
 }
 
 impl fmt::Display for Error {
@@ -34,10 +55,16 @@ impl fmt::Display for Error {
                 String::from_utf8_lossy(MAGIC)
             ),
             Error::UnsupportedVersion(v) => {
-                write!(f, "unsupported BSII format version {v} (supported: 1, 2, 3)")
+                write!(
+                    f,
+                    "unsupported BSII format version {v} (supported: 1, 2, 3)"
+                )
             }
             Error::Truncated { at, want, left } => {
-                write!(f, "truncated at offset {at} (want {want} bytes, {left} left)")
+                write!(
+                    f,
+                    "truncated at offset {at} (want {want} bytes, {left} left)"
+                )
             }
             Error::LengthOverruns { at, len, left } => write!(
                 f,
@@ -80,7 +107,9 @@ macro_rules! read_scalar {
         fn $name(&mut self) -> Result<$ty, Error> {
             const N: usize = std::mem::size_of::<$ty>();
             let bytes = self.raw(N)?;
-            Ok(<$ty>::from_le_bytes(bytes.try_into().expect("checked length")))
+            Ok(<$ty>::from_le_bytes(
+                bytes.try_into().expect("checked length"),
+            ))
         }
     };
 }
@@ -124,7 +153,9 @@ impl<'a> Reader<'a> {
             });
         }
         Ok(u32::from_le_bytes(
-            self.data[self.off..self.off + 4].try_into().expect("4 bytes"),
+            self.data[self.off..self.off + 4]
+                .try_into()
+                .expect("4 bytes"),
         ))
     }
 
@@ -234,12 +265,7 @@ fn read_value<'a>(r: &mut Reader<'a>, type_id: u32, version: u32) -> Result<Valu
         ty::UINT64 => Value::UInt64(r.u64_()?),
         ty::BOOL => Value::Bool(r.u8_()? != 0),
         ty::ID | ty::ID_ALT | ty::ID_ALT2 => Value::Id(r.id()?),
-        _ => {
-            return Err(Error::UnsupportedType {
-                type_id,
-                at: r.off,
-            })
-        }
+        _ => return Err(Error::UnsupportedType { type_id, at: r.off }),
     })
 }
 

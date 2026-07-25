@@ -76,13 +76,18 @@ struct DirChildren {
     files: BTreeSet<String>,
 }
 
+/// Archive path -> where the file lives on disk.
+type FileMap = BTreeMap<String, std::path::PathBuf>;
+/// Archive directory path -> what it contains.
+type DirMap = BTreeMap<String, DirChildren>;
+
 /// Walk `root` into a file list and a per-directory child listing.
-fn collect(root: &Path) -> Result<(BTreeMap<String, std::path::PathBuf>, BTreeMap<String, DirChildren>), Error> {
+fn collect(root: &Path) -> Result<(FileMap, DirMap), Error> {
     let mut files = BTreeMap::new();
     let mut children: BTreeMap<String, DirChildren> = BTreeMap::new();
     children.entry(String::new()).or_default();
 
-    fn ensure(children: &mut BTreeMap<String, DirChildren>, dir: &str) {
+    fn ensure(children: &mut DirMap, dir: &str) {
         if children.contains_key(dir) {
             return;
         }
@@ -102,8 +107,8 @@ fn collect(root: &Path) -> Result<(BTreeMap<String, std::path::PathBuf>, BTreeMa
     fn walk(
         root: &Path,
         dir: &Path,
-        files: &mut BTreeMap<String, std::path::PathBuf>,
-        children: &mut BTreeMap<String, DirChildren>,
+        files: &mut FileMap,
+        children: &mut DirMap,
     ) -> Result<(), Error> {
         let rel = dir
             .strip_prefix(root)
@@ -439,7 +444,11 @@ mod tests {
             ("empty.txt", Vec::new()),
         ];
         for (rel, data) in contents {
-            fs::write(src.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)), data).unwrap();
+            fs::write(
+                src.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)),
+                data,
+            )
+            .unwrap();
         }
 
         let archive = base.join("out.scs");

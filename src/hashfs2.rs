@@ -58,13 +58,43 @@ pub const COMPRESSION_GDEFLATE: u8 = 0x30;
 /// keep unlinked subtrees under a present-but-empty root (`core.scs`).
 pub const DEFAULT_ROOTS: &[&str] = &[
     "",
-    "asset", "automat", "contentbrowser", "custom", "def", "dlc", "effect",
-    "font", "locale", "map", "material", "matrix", "model", "model2",
-    "offline_radio", "prefab", "prefab2", "preview_config", "replay",
-    "road_template", "sound", "system", "truck", "ui", "umatlib", "unit",
-    "vehicle", "video", "world", "sky",
-    "autoexec.cfg", "autoexec_ds.cfg", "manifest.sii", "version.txt",
-    "mod_workshop_package.sii", "mod_description.txt", "mod_icon.jpg",
+    "asset",
+    "automat",
+    "contentbrowser",
+    "custom",
+    "def",
+    "dlc",
+    "effect",
+    "font",
+    "locale",
+    "map",
+    "material",
+    "matrix",
+    "model",
+    "model2",
+    "offline_radio",
+    "prefab",
+    "prefab2",
+    "preview_config",
+    "replay",
+    "road_template",
+    "sound",
+    "system",
+    "truck",
+    "ui",
+    "umatlib",
+    "unit",
+    "vehicle",
+    "video",
+    "world",
+    "sky",
+    "autoexec.cfg",
+    "autoexec_ds.cfg",
+    "manifest.sii",
+    "version.txt",
+    "mod_workshop_package.sii",
+    "mod_description.txt",
+    "mod_icon.jpg",
     "locale.sii",
 ];
 
@@ -459,7 +489,8 @@ impl HashFsV2 {
             COMPRESSION_GDEFLATE => {
                 // The uncompressed size wraps at 24 bits too, so decode without
                 // a size argument and check modulo 2**24 below.
-                gdeflate::decompress(&raw, None).map_err(|source| Error::GDeflate { hash, source })?
+                gdeflate::decompress(&raw, None)
+                    .map_err(|source| Error::GDeflate { hash, source })?
             }
             other => {
                 return Err(Error::UnknownCompression {
@@ -524,7 +555,10 @@ impl HashFsV2 {
     pub fn build_tree(&mut self) -> Tree {
         let mut roots: Vec<String> = DEFAULT_ROOTS.iter().map(|s| s.to_string()).collect();
         if let Some(stem) = self.path.file_stem().and_then(|s| s.to_str()) {
-            for cand in [stem.to_string(), stem.rsplit('_').next().unwrap_or(stem).to_string()] {
+            for cand in [
+                stem.to_string(),
+                stem.rsplit('_').next().unwrap_or(stem).to_string(),
+            ] {
                 if !cand.is_empty() && !roots.contains(&cand) {
                     roots.push(cand);
                 }

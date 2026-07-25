@@ -220,7 +220,10 @@ mod tests {
             (b"version.txt", 0x9df28354d1b80f29),
             (b"xxxxxxxxxxxxxxxxx", 0xccde5b4c17d97655),
             (b"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 0x83d2f4e954e9c837),
-            (b"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", 0x3613c0a0c0ee3c93),
+            (
+                b"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                0x3613c0a0c0ee3c93,
+            ),
             (
                 b"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\
                   yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",

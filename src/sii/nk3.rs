@@ -17,7 +17,7 @@ const fn build_key() -> [u8; 256] {
     let mut i = 0usize;
     while i < 256 {
         let b = i as u8;
-        key[i] = ((((b << 2) ^ !b) << 3) ^ b) as u8;
+        key[i] = (((b << 2) ^ !b) << 3) ^ b;
         i += 1;
     }
     key
@@ -48,9 +48,11 @@ mod tests {
     /// The table the reference builds, recomputed the long way round.
     #[test]
     fn key_table_matches_the_reference_schedule() {
-        for i in 0..256usize {
+        // Recomputed the long way, in usize, so a byte-width mistake in the
+        // const version would show up rather than being reproduced here.
+        for (i, &got) in KEY.iter().enumerate() {
             let expected = ((((i << 2) ^ (i ^ 0xff)) << 3) ^ i) & 0xff;
-            assert_eq!(KEY[i] as usize, expected, "key[{i}]");
+            assert_eq!(got as usize, expected, "key[{i}]");
         }
     }
 

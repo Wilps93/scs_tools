@@ -57,8 +57,11 @@ fn main() -> ExitCode {
         ["extract-sii", rest @ ..] if !rest.is_empty() => {
             let want_sui = rest.contains(&"--sui");
             let orphans = rest.contains(&"--include-orphans");
-            let positional: Vec<&str> =
-                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            let positional: Vec<&str> = rest
+                .iter()
+                .copied()
+                .filter(|a| !a.starts_with("--"))
+                .collect();
             match positional.as_slice() {
                 [game] => cmd_extract_sii(game, None, want_sui, orphans),
                 [game, out] => cmd_extract_sii(game, Some(out), want_sui, orphans),
@@ -71,8 +74,11 @@ fn main() -> ExitCode {
         ["analyze-sii", corpus] => cmd_analyze_sii(corpus),
         ["create", rest @ ..] if !rest.is_empty() => {
             let compress = !rest.contains(&"--nocompress");
-            let positional: Vec<&str> =
-                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            let positional: Vec<&str> = rest
+                .iter()
+                .copied()
+                .filter(|a| !a.starts_with("--"))
+                .collect();
             match positional.as_slice() {
                 [archive, src] => cmd_create(archive, src, compress),
                 _ => {
@@ -105,8 +111,11 @@ fn main() -> ExitCode {
         ["extract", rest @ ..] if !rest.is_empty() => {
             let raw_tobj = rest.contains(&"--raw-tobj");
             let raw_sii = rest.contains(&"--raw-sii") || rest.contains(&"--raw-3nk");
-            let positional: Vec<&str> =
-                rest.iter().copied().filter(|a| !a.starts_with("--")).collect();
+            let positional: Vec<&str> = rest
+                .iter()
+                .copied()
+                .filter(|a| !a.starts_with("--"))
+                .collect();
             match positional.as_slice() {
                 [archive] => cmd_extract(archive, None, ExtractOptions { raw_tobj, raw_sii }),
                 [archive, out] => {
@@ -189,7 +198,10 @@ fn cmd_detect(paths: &[&str]) -> ExitCode {
 
 fn cmd_hash(paths: &[&str]) -> ExitCode {
     for path in paths {
-        println!("{:016x}  {path}", scs_tool::cityhash::cityhash64(path.as_bytes()));
+        println!(
+            "{:016x}  {path}",
+            scs_tool::cityhash::cityhash64(path.as_bytes())
+        );
     }
     ExitCode::SUCCESS
 }
@@ -207,9 +219,8 @@ fn cmd_info(archive: &str) -> ExitCode {
         Err(code) => return code,
     };
     println!("{:<15}: {archive}", "archive");
-    match std::fs::metadata(archive) {
-        Ok(m) => println!("{:<15}: {} bytes", "size", m.len()),
-        Err(_) => {}
+    if let Ok(m) = std::fs::metadata(archive) {
+        println!("{:<15}: {} bytes", "size", m.len())
     }
     for (label, value) in a.describe() {
         println!("{label:<15}: {value}");
@@ -408,7 +419,12 @@ fn cmd_extract(archive: &str, out_dir: Option<&str>, opts: ExtractOptions) -> Ex
     });
 
     let s = stats.into_inner().expect("stats mutex");
-    println!("extracted {} files ({} bytes) to {}", s.ok, s.total, root.display());
+    println!(
+        "extracted {} files ({} bytes) to {}",
+        s.ok,
+        s.total,
+        root.display()
+    );
     if s.dds > 0 {
         println!("  ({} textures reconstructed as .dds)", s.dds);
     }
@@ -500,7 +516,8 @@ fn extract_one(
 
         // Encoded SII (3nK / ScsC / BSII) becomes text; anything we cannot
         // decode is written as it came rather than skipped.
-        if !opts.raw_sii && !matches!(sii::detect(&data), sii::Format::Text | sii::Format::Unknown) {
+        if !opts.raw_sii && !matches!(sii::detect(&data), sii::Format::Text | sii::Format::Unknown)
+        {
             match sii::decode(&data, false) {
                 Ok(d) => {
                     data = d;
@@ -625,9 +642,7 @@ fn cmd_save(file: &str, game: Option<&str>, json: bool, list: bool) -> ExitCode 
 fn cmd_extract_sii(game: &str, out: Option<&str>, want_sui: bool, orphans: bool) -> ExitCode {
     let game_dir = std::path::Path::new(game);
     let default_out = game_dir.join("_all_sii");
-    let out_dir = out
-        .map(std::path::PathBuf::from)
-        .unwrap_or(default_out);
+    let out_dir = out.map(std::path::PathBuf::from).unwrap_or(default_out);
     let list = scs_tool::corpus::archives(game_dir);
     if list.is_empty() {
         eprintln!("error: no .scs archives in {game}");

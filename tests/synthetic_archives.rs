@@ -129,7 +129,11 @@ fn reads_a_hashfs_v1_archive() {
     assert_eq!(dirs, vec!["", "sub"], "root and one subdirectory");
 
     for (name, want) in &expected {
-        assert_eq!(&a.read_path(name).expect("payload should read"), want, "{name}");
+        assert_eq!(
+            &a.read_path(name).expect("payload should read"),
+            want,
+            "{name}"
+        );
     }
 
     // The compressed entry has to actually be compressed, or the store path
@@ -176,8 +180,18 @@ fn write_zip(path: &std::path::Path) -> Vec<(&'static str, Vec<u8>)> {
         ("def/city.sii", b"city data ".repeat(200), 8),
     ];
 
+    /// What the central directory needs to repeat about each member.
+    struct Central<'a> {
+        local_offset: u32,
+        name: &'a str,
+        content: Vec<u8>,
+        method: u16,
+        crc: u32,
+        compressed_len: usize,
+    }
+
     let mut out: Vec<u8> = Vec::new();
-    let mut central: Vec<(u32, &str, Vec<u8>, u16, u32, usize)> = Vec::new();
+    let mut central: Vec<Central> = Vec::new();
 
     for (name, content, method) in &members {
         let blob = if *method == 8 {
@@ -202,34 +216,34 @@ fn write_zip(path: &std::path::Path) -> Vec<(&'static str, Vec<u8>)> {
         out.extend_from_slice(&0u16.to_le_bytes()); // extra
         out.extend_from_slice(name.as_bytes());
         out.extend_from_slice(&blob);
-        central.push((
+        central.push(Central {
             local_offset,
             name,
-            content.clone(),
-            *method,
-            crc32(content),
-            blob.len(),
-        ));
+            content: content.clone(),
+            method: *method,
+            crc: crc32(content),
+            compressed_len: blob.len(),
+        });
     }
 
     let cd_offset = out.len() as u32;
-    for (local_offset, name, content, method, crc, zlen) in &central {
+    for m in &central {
         out.extend_from_slice(&CD_SIG.to_le_bytes());
         out.extend_from_slice(&[20, 0, 20, 0]); // made by, needed
         out.extend_from_slice(&[0, 0]); // flags
-        out.extend_from_slice(&method.to_le_bytes());
+        out.extend_from_slice(&m.method.to_le_bytes());
         out.extend_from_slice(&[0, 0, 0, 0]); // time, date
-        out.extend_from_slice(&crc.to_le_bytes());
-        out.extend_from_slice(&(*zlen as u32).to_le_bytes());
-        out.extend_from_slice(&(content.len() as u32).to_le_bytes());
-        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(&m.crc.to_le_bytes());
+        out.extend_from_slice(&(m.compressed_len as u32).to_le_bytes());
+        out.extend_from_slice(&(m.content.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(m.name.len() as u16).to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); // extra
         out.extend_from_slice(&0u16.to_le_bytes()); // comment
         out.extend_from_slice(&0u16.to_le_bytes()); // disk
         out.extend_from_slice(&0u16.to_le_bytes()); // internal attrs
         out.extend_from_slice(&0u32.to_le_bytes()); // external attrs
-        out.extend_from_slice(&local_offset.to_le_bytes());
-        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&m.local_offset.to_le_bytes());
+        out.extend_from_slice(m.name.as_bytes());
     }
     let cd_size = out.len() as u32 - cd_offset;
 
@@ -267,7 +281,11 @@ fn reads_a_zip_container() {
     assert_eq!(files, vec!["def/city.sii", "manifest.sii"]);
 
     for (name, want) in &expected {
-        assert_eq!(&a.read_path(name).expect("member should read"), want, "{name}");
+        assert_eq!(
+            &a.read_path(name).expect("member should read"),
+            want,
+            "{name}"
+        );
     }
     assert!(a.read_path("missing.sii").is_err());
 

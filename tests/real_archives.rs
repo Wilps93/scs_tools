@@ -57,7 +57,11 @@ macro_rules! require {
 fn reads_every_archive_in_the_installation() {
     let dir = require!(game_dir(), "no game directory found");
     let archives = scs_tool::corpus::archives(&dir);
-    assert!(!archives.is_empty(), "no .scs archives in {}", dir.display());
+    assert!(
+        !archives.is_empty(),
+        "no .scs archives in {}",
+        dir.display()
+    );
 
     // The multi-gigabyte base archives take minutes to walk in full, so index
     // every archive but only read payloads from the small ones.
@@ -94,7 +98,9 @@ fn reads_every_archive_in_the_installation() {
                     if e.size != 0 && (data.len() as u32 & 0xFF_FFFF) != (e.size & 0xFF_FFFF) {
                         failures.push(format!(
                             "{name}: {:?} is {} bytes, index says {}",
-                            e.name, data.len(), e.size
+                            e.name,
+                            data.len(),
+                            e.size
                         ));
                     }
                 }
@@ -110,7 +116,11 @@ fn reads_every_archive_in_the_installation() {
         "{} archives indexed, {total_entries} entries, {read_entries} payloads read",
         archives.len()
     );
-    assert!(failures.is_empty(), "failures:\n  {}", failures.join("\n  "));
+    assert!(
+        failures.is_empty(),
+        "failures:\n  {}",
+        failures.join("\n  ")
+    );
     assert!(read_entries > 1000, "expected to read a meaningful sample");
 }
 
@@ -156,7 +166,11 @@ fn decodes_the_3nk_config() {
         .map(|e| e.key)
         .expect("base_cfg holds one entry");
     let raw = a.read(key).expect("payload should read");
-    assert_eq!(sii::detect(&raw), sii::Format::Nk3, "base_cfg is 3nK-encoded");
+    assert_eq!(
+        sii::detect(&raw),
+        sii::Format::Nk3,
+        "base_cfg is 3nK-encoded"
+    );
     let text = sii::decode(&raw, false).expect("3nK should decode");
     assert!(
         text.starts_with(b"SiiNunit"),
@@ -197,14 +211,24 @@ fn reconstructs_real_textures() {
         // The footprint has to account for the payload exactly, or un-padding
         // would silently produce a wrong image.
         assert_eq!(
-            tobj::footprint(meta.width, meta.height, meta.mips, meta.faces, meta.block, meta.bpp),
+            tobj::footprint(
+                meta.width,
+                meta.height,
+                meta.mips,
+                meta.faces,
+                meta.block,
+                meta.bpp
+            ),
             data.len(),
             "footprint disagrees with the payload for {:?}",
             e.name
         );
         let dds = tobj::write_dds(&meta, &tobj::untile(&data, &meta));
         assert_eq!(&dds[..4], b"DDS ");
-        assert!(dds.len() > 148, "DDS should carry texels as well as a header");
+        assert!(
+            dds.len() > 148,
+            "DDS should carry texels as well as a header"
+        );
         decoded += 1;
         if decoded >= 200 {
             break;
@@ -247,7 +271,10 @@ fn round_trips_a_created_archive() {
 
     let mut back = Archive::open(&out).expect("the archive we just wrote should open");
     let tree = back.build_tree();
-    assert_eq!(tree.unresolved, 0, "every entry should be reachable by name");
+    assert_eq!(
+        tree.unresolved, 0,
+        "every entry should be reachable by name"
+    );
     for (name, data) in &packed {
         assert_eq!(
             &back.read_path(name).expect("packed file should read back"),
@@ -340,7 +367,11 @@ fn decodes_every_save_file() {
         "{} profile files decoded ({raw_bytes} -> {text_bytes} bytes): {by_format:?}",
         files.len()
     );
-    assert!(failures.is_empty(), "failures:\n  {}", failures.join("\n  "));
+    assert!(
+        failures.is_empty(),
+        "failures:\n  {}",
+        failures.join("\n  ")
+    );
     assert!(
         by_format.contains_key("scsc"),
         "expected encrypted saves in the profile, saw {by_format:?}"

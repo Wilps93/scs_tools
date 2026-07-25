@@ -23,7 +23,6 @@
 //! The on-disk formats are documented in `FORMAT.md` at the repository root,
 //! and `tests/` exercises the crate against a real game installation.
 
-
 pub mod archive;
 pub mod cityhash;
 pub mod corpus;

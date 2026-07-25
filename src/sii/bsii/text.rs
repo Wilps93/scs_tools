@@ -121,12 +121,10 @@ fn nil_or<T: std::fmt::Display>(is_nil: bool, v: &T) -> String {
 pub fn write(file: &BsiiFile<'_>) -> Result<String, Error> {
     let mut out = String::from("SiiNunit\n{\n");
     for block in &file.blocks {
-        let proto = file
-            .prototype_of(block)
-            .ok_or(Error::UndefinedStructure {
-                id: block.prototype_id,
-                at: 0,
-            })?;
+        let proto = file.prototype_of(block).ok_or(Error::UndefinedStructure {
+            id: block.prototype_id,
+            at: 0,
+        })?;
         if proto.fields.len() != block.values.len() {
             return Err(Error::ValueCountMismatch {
                 name: proto.name.clone(),

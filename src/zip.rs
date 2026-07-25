@@ -182,10 +182,8 @@ impl ZipArchive {
                 m.name
             )));
         }
-        let data_at = m.local_offset as u64
-            + 30
-            + u16_at(&local, 26) as u64
-            + u16_at(&local, 28) as u64;
+        let data_at =
+            m.local_offset as u64 + 30 + u16_at(&local, 26) as u64 + u16_at(&local, 28) as u64;
 
         let mut raw = vec![0u8; m.compressed_size as usize];
         crate::hashfs2::read_at(&self.file, &mut raw, data_at)?;
@@ -310,7 +308,10 @@ mod tests {
         let dir = std::env::temp_dir().join("scs_tool_zip_test");
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("notzip.bin");
-        File::create(&path).unwrap().write_all(b"nothing here").unwrap();
+        File::create(&path)
+            .unwrap()
+            .write_all(b"nothing here")
+            .unwrap();
         match ZipArchive::open(&path) {
             Err(Error::NotAZip) => {}
             Err(other) => panic!("expected NotAZip, got {other}"),

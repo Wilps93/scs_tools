@@ -218,7 +218,9 @@ impl<'a> BsiiFile<'a> {
 
     /// Look up one value in a block by field name.
     pub fn field<'b>(&'b self, block: &'b Block<'a>, name: &str) -> Option<&'b Value<'a>> {
-        block.values.get(self.prototype_of(block)?.field_index(name)?)
+        block
+            .values
+            .get(self.prototype_of(block)?.field_index(name)?)
     }
 
     /// Blocks whose structure is called `name`.

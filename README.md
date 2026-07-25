@@ -174,6 +174,9 @@ This implementation was validated against ground truth, not just "it runs".
 cargo test                    # unit + synthetic archives, no game needed
 cargo test --release          # + real-archive tests, if a game dir is found
 SCS_GAME_DIR=/path/to/game cargo test --release
+
+cargo clippy --all-targets    # clean
+cargo fmt --check             # clean
 ```
 
 | Suite | What it needs | Covers |

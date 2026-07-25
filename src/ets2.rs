@@ -228,7 +228,9 @@ impl Save {
                 for g in &info.groups {
                     *out.cargo_groups.entry(g.clone()).or_insert(0) += 1;
                 }
-                *out.adr_classes.entry(info.adr_class.unwrap_or(0)).or_insert(0) += 1;
+                *out.adr_classes
+                    .entry(info.adr_class.unwrap_or(0))
+                    .or_insert(0) += 1;
             }
             out.cargo_metadata_hits = Some(known);
             out.cargo_available = Some(meta.len());
@@ -332,13 +334,13 @@ pub fn parse_cargo_units(text: &str) -> BTreeMap<String, CargoInfo> {
                 .trim_start()
                 .strip_prefix(':')
                 .unwrap_or(rest)
-                .trim()
                 .split_whitespace()
                 .next()
                 .unwrap_or("");
-            let mut info = CargoInfo::default();
-            info.id = strip_prefix(id, CARGO_PREFIX).to_string();
-            current = Some(info);
+            current = Some(CargoInfo {
+                id: strip_prefix(id, CARGO_PREFIX).to_string(),
+                ..Default::default()
+            });
             continue;
         }
         let Some(info) = current.as_mut() else {
@@ -450,7 +452,11 @@ pub fn format_report(s: &Analytics) -> String {
     let mut out = String::new();
     let rule = "=".repeat(64);
     let _ = writeln!(out, "{rule}\ndelivery log\n{rule}");
-    let _ = writeln!(out, "  deliveries        : {}", thousands(s.delivery_count as u64));
+    let _ = writeln!(
+        out,
+        "  deliveries        : {}",
+        thousands(s.delivery_count as u64)
+    );
     let _ = writeln!(
         out,
         "  total distance    : {} km",
@@ -505,11 +511,17 @@ pub fn format_report(s: &Analytics) -> String {
     table("distance by brand (km)", brands);
     table(
         "most hauled cargo",
-        s.top_cargos.iter().map(|(k, v)| (k.clone(), *v as u64)).collect(),
+        s.top_cargos
+            .iter()
+            .map(|(k, v)| (k.clone(), *v as u64))
+            .collect(),
     );
     table(
         "busiest companies",
-        s.top_companies.iter().map(|(k, v)| (k.clone(), *v as u64)).collect(),
+        s.top_companies
+            .iter()
+            .map(|(k, v)| (k.clone(), *v as u64))
+            .collect(),
     );
 
     if let (Some(_hits), Some(available)) = (s.cargo_metadata_hits, s.cargo_available) {
@@ -576,19 +588,19 @@ pub fn to_json(s: &Analytics) -> String {
     }
 
     let mut j = String::from("{\n");
-    let _ = write!(j, " \"delivery_count\": {},\n", s.delivery_count);
-    let _ = write!(j, " \"total_distance_km\": {},\n", s.total_distance_km);
-    let _ = write!(j, " \"total_revenue\": {},\n", s.total_revenue);
-    let _ = write!(j, " \"revenue_per_km\": {},\n", s.revenue_per_km);
-    let _ = write!(j, " \"average_distance_km\": {},\n", s.average_distance_km);
-    let _ = write!(
+    let _ = writeln!(j, " \"delivery_count\": {},", s.delivery_count);
+    let _ = writeln!(j, " \"total_distance_km\": {},", s.total_distance_km);
+    let _ = writeln!(j, " \"total_revenue\": {},", s.total_revenue);
+    let _ = writeln!(j, " \"revenue_per_km\": {},", s.revenue_per_km);
+    let _ = writeln!(j, " \"average_distance_km\": {},", s.average_distance_km);
+    let _ = writeln!(
         j,
-        " \"unique_cargos\": {},\n",
+        " \"unique_cargos\": {},",
         list(s.unique_cargos.iter().map(|c| format!("\"{}\"", esc(c))))
     );
-    let _ = write!(
+    let _ = writeln!(
         j,
-        " \"unique_companies\": {},\n",
+        " \"unique_companies\": {},",
         list(s.unique_companies.iter().map(|c| format!("\"{}\"", esc(c))))
     );
     let obj = |m: &BTreeMap<String, usize>| {
@@ -600,24 +612,31 @@ pub fn to_json(s: &Analytics) -> String {
                 .join(", ")
         )
     };
-    let _ = write!(j, " \"job_type_breakdown\": {},\n", obj(&s.job_type_breakdown));
-    let _ = write!(
+    let _ = writeln!(
         j,
-        " \"brand_distance_km\": {{{}}},\n",
+        " \"job_type_breakdown\": {},",
+        obj(&s.job_type_breakdown)
+    );
+    let _ = writeln!(
+        j,
+        " \"brand_distance_km\": {{{}}},",
         s.brand_distance_km
             .iter()
             .map(|(k, v)| format!("\"{}\": {v}", esc(k)))
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let pairs = |v: &Vec<(String, usize)>| {
-        list(v.iter().map(|(k, c)| format!("[\"{}\", {c}]", esc(k))))
-    };
-    let _ = write!(j, " \"top_cargos\": {},\n", pairs(&s.top_cargos));
+    let pairs =
+        |v: &Vec<(String, usize)>| list(v.iter().map(|(k, c)| format!("[\"{}\", {c}]", esc(k))));
+    let _ = writeln!(j, " \"top_cargos\": {},", pairs(&s.top_cargos));
     let _ = write!(j, " \"top_companies\": {}", pairs(&s.top_companies));
     if let (Some(hits), Some(available)) = (s.cargo_metadata_hits, s.cargo_available) {
         let _ = write!(j, ",\n \"cargo_metadata_hits\": {hits}");
-        let _ = write!(j, ",\n \"trailer_body_types\": {}", obj(&s.trailer_body_types));
+        let _ = write!(
+            j,
+            ",\n \"trailer_body_types\": {}",
+            obj(&s.trailer_body_types)
+        );
         let _ = write!(j, ",\n \"cargo_groups\": {}", obj(&s.cargo_groups));
         let _ = write!(
             j,
@@ -678,8 +697,15 @@ cargo_data: cargo.gravel
         assert_eq!(m["gravel"].body_types, vec!["tipper", "dumper"]);
     }
 
-    fn params(source: &str, dest: &str, cargo: &str, revenue: &str, distance: &str,
-              truck: &str, job: &str) -> Vec<String> {
+    fn params(
+        source: &str,
+        dest: &str,
+        cargo: &str,
+        revenue: &str,
+        distance: &str,
+        truck: &str,
+        job: &str,
+    ) -> Vec<String> {
         let mut p = vec![String::new(); MIN_PARAMS + 2];
         p[P_SOURCE_COMPANY] = source.into();
         p[P_DESTINATION_COMPANY] = dest.into();
@@ -697,22 +723,31 @@ cargo_data: cargo.gravel
                 Delivery::from_params(&params(
                     "company.volatile.lkwlog.amsterdam",
                     "company.volatile.stokes.berlin",
-                    "cargo.gravel", "16930.0", "362",
-                    "vehicle.mercedes.actros", "quick",
+                    "cargo.gravel",
+                    "16930.0",
+                    "362",
+                    "vehicle.mercedes.actros",
+                    "quick",
                 ))
                 .unwrap(),
                 Delivery::from_params(&params(
                     "company.volatile.stokes.berlin",
                     "company.volatile.tradeaux.paris",
-                    "cargo.acid", "24100.5", "640",
-                    "vehicle.scania.r", "cargo",
+                    "cargo.acid",
+                    "24100.5",
+                    "640",
+                    "vehicle.scania.r",
+                    "cargo",
                 ))
                 .unwrap(),
                 Delivery::from_params(&params(
                     "company.volatile.lkwlog.amsterdam",
                     "company.volatile.tradeaux.paris",
-                    "cargo.gravel", "9000.0", "120",
-                    "vehicle.scania.s", "quick",
+                    "cargo.gravel",
+                    "9000.0",
+                    "120",
+                    "vehicle.scania.s",
+                    "quick",
                 ))
                 .unwrap(),
             ],

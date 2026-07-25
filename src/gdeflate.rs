@@ -59,15 +59,27 @@ const PRECODE_PERM: [usize; 19] = [
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     TooSmall,
-    BadHeader { id: u8, magic: u8 },
+    BadHeader {
+        id: u8,
+        magic: u8,
+    },
     UnexpectedTileSizeIndex(u32),
-    OutOfInput { at: usize },
+    OutOfInput {
+        at: usize,
+    },
     OutputOverflow(&'static str),
     MatchBeforeStart(&'static str),
     ReservedBlockType,
     BadCodeLengths,
-    TileSize { tile: usize, got: usize, want: usize },
-    StreamSize { got: usize, declared: usize },
+    TileSize {
+        tile: usize,
+        got: usize,
+        want: usize,
+    },
+    StreamSize {
+        got: usize,
+        declared: usize,
+    },
 }
 
 impl fmt::Display for Error {
@@ -541,18 +553,15 @@ pub fn decompress(data: &[u8], uncompressed_size: Option<usize>) -> Result<Vec<u
     if data.len() < data_start {
         return Err(Error::TooSmall);
     }
-    let mut tile_offsets = Vec::with_capacity(stream.num_tiles);
-    for t in 0..stream.num_tiles {
-        let at = 8 + t * 4;
-        tile_offsets.push(u32::from_le_bytes(
-            data[at..at + 4].try_into().expect("4 bytes"),
-        ) as usize);
-    }
+    let tile_offsets: Vec<usize> = data[8..data_start]
+        .chunks_exact(4)
+        .map(|w| u32::from_le_bytes(w.try_into().expect("4 bytes")) as usize)
+        .collect();
 
     let mut out = vec![0u8; stream.total];
-    for t in 0..stream.num_tiles {
+    for (t, &offset) in tile_offsets.iter().enumerate() {
         // Entry [0] holds the last tile's size, so the first tile starts at 0.
-        let page_pos = data_start + if t > 0 { tile_offsets[t] } else { 0 };
+        let page_pos = data_start + if t > 0 { offset } else { 0 };
         let out_start = t * DEFAULT_TILE_SIZE;
         let out_limit = (out_start + DEFAULT_TILE_SIZE).min(stream.total);
         let produced = decompress_page(data, page_pos, &mut out, out_start, out_limit)?;
